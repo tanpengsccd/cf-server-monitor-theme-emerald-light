@@ -1,0 +1,32 @@
+{
+  "name": "cf-server-monitor-theme-emerald-light",
+  "version": "1.0.0",
+  "description": "Lightweight Emerald-styled third-party theme for CF-Server-Monitor with traffic reset forecasting, compact/detailed row modes, 9-dimension sorting, detail modal, and local performance controls.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:static": "node scripts/build-static.js",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@iconify/vue": "^4.3.0",
+    "clsx": "^2.1.1",
+    "echarts": "^6.0.0",
+    "tailwind-merge": "^3.4.0",
+    "vue": "^3.5.13",
+    "vue-echarts": "^8.0.1",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.16",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "tailwindcss": "^4.1.16",
+    "vite": "^6.3.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { DEFAULT_PINNED_COLUMNS, resolveTableLayout } from '../src/utils/tableColumns.js'
+
+const SERVERS_WITH_OPT = [
+  {
+    id: 's1',
+    disk: { read_bps: 1024, write_bps: 512, read_iops: 5, write_iops: 2, await_ms: 1, util: 3 },
+    gpu_info: '[{"id":"0","name":"L4","info":20}]',
+    ping_node_1: 12,
+    loss_node_1: 0,
+    ping_node_2: false,
+    loss_node_2: false
+  },
+  {
+    id: 's2',
+    gpu_info: '',
+    ping_node_1: false,
+    loss_node_1: false
+  }
+]
+
+const SERVERS_WITHOUT_OPT = [
+  { id: 's3', ping_node_1: false, loss_node_1: false }
+]
+
+test('Compact mode renders only core columns without extended sprawl', () => {
+  const layout = resolveTableLayout({
+    detailMode: false,
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true }
+  })
+  const keys = layout.columns.map(c => c.key)
+  assert.deepEqual(keys, ['status', 'os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency'])
+  assert.equal(layout.columns.some(c => c.isSticky), false)
+})
+
+test('Detail single-line vs multi-line absorbs singleOnly columns and detects optional hardware/probe columns', () => {
+  const singleWithOpt = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    containerWidth: 1440
+  })
+  const singleKeys = singleWithOpt.columns.map(c => c.key)
+  assert.ok(singleKeys.includes('load'))
+  assert.ok(singleKeys.includes('ramDetail'))
+  assert.ok(singleKeys.includes('diskIo'))
+  assert.ok(singleKeys.includes('gpu'))
+  assert.ok(singleKeys.includes('probe_node_1'))
+  assert.equal(singleKeys.includes('probe_node_2'), false)
+
+  // When NO server has optional diskIo / gpu / node_1, those columns stay hidden
+  const singleWithoutOpt = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITHOUT_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    containerWidth: 1440
+  })
+  const noOptKeys = singleWithoutOpt.columns.map(c => c.key)
+  assert.equal(noOptKeys.includes('diskIo'), false)
+  assert.equal(noOptKeys.includes('gpu'), false)
+  assert.equal(noOptKeys.includes('probe_node_1'), false)
+
+  // Multi-line mode absorbs load, ramDetail, diskDetail, trafficDetail, trafficDaily, netTotal
+  const multi = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'multi',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    containerWidth: 1440
+  })
+  const multiKeys = multi.columns.map(c => c.key)
+  assert.equal(multiKeys.includes('load'), false)
+  assert.equal(multiKeys.includes('ramDetail'), false)
+  assert.equal(multiKeys.includes('netTotal'), false)
+  assert.ok(multiKeys.includes('swap'))
+  assert.ok(multiKeys.includes('diskIo'))
+  assert.ok(multiKeys.includes('gpu'))
+})
+
+test('Custom pinning orders pinned columns on left with exact stickyLeft offsets and 65% narrow guard', () => {
+  // Wide viewport: all default pinned columns + custom 'gpu' stay frozen on left
+  const wide = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    pinnedKeys: [...DEFAULT_PINNED_COLUMNS, 'gpu'],
+    containerWidth: 1600
+  })
+  assert.equal(wide.narrowGuardActive, false)
+  const stickyCols = wide.columns.filter(c => c.isSticky)
+  assert.deepEqual(stickyCols.map(c => c.key), ['status', 'os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'gpu'])
+  // Check exact cumulative offsets
+  let expectedLeft = 0
+  for (const col of stickyCols) {
+    assert.equal(col.stickyLeft, expectedLeft)
+    expectedLeft += col.effectiveWidthPx
+  }
+  assert.equal(stickyCols[stickyCols.length - 1].isLastSticky, true)
+
+  // Narrow viewport (1000px): default pinned (~768px > 650px = 65%) triggers narrow guard -> freezes only anchors!
+  const narrow = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    pinnedKeys: DEFAULT_PINNED_COLUMNS,
+    containerWidth: 1000
+  })
+  assert.equal(narrow.narrowGuardActive, true)
+  const narrowSticky = narrow.columns.filter(c => c.isSticky).map(c => c.key)
+  assert.deepEqual(narrowSticky, ['status', 'os', 'name'])
+})
+
+test('Hidden columns hide extended columns without allowing anchor removal', () => {
+  const layout = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITH_OPT,
+    hiddenKeys: ['name', 'swap', 'tags'],
+    containerWidth: 1440
+  })
+  const keys = layout.columns.map(c => c.key)
+  assert.ok(keys.includes('name'))
+  assert.equal(keys.includes('swap'), false)
+  assert.equal(keys.includes('tags'), false)
+})
+
+test('Custom columnWidths clamp to bounds, update stickyLeft offsets, and respect non-resizable icon columns', () => {
+  const layout = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'single',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    columnWidths: {
+      status: 300, // non-resizable: must remain 44px!
+      name: 260,   // resized wider (+80px)
+      cpu: 20,     // below min (64px) -> clamped to 64px
+      traffic: 999 // above max (520px) -> clamped to 520px
+    },
+    containerWidth: 1920
+  })
+
+  const byKey = new Map(layout.columns.map(c => [c.key, c]))
+  assert.equal(byKey.get('status').effectiveWidthPx, 44)
+  assert.equal(byKey.get('name').effectiveWidthPx, 260)
+  assert.equal(byKey.get('name').hasCustomWidth, true)
+  assert.equal(byKey.get('cpu').effectiveWidthPx, 64)
+  assert.equal(byKey.get('traffic').effectiveWidthPx, 520)
+
+  // Verify downstream sticky offsets shifted cleanly
+  assert.equal(byKey.get('name').stickyLeft, 88) // 44 + 44
+  assert.equal(byKey.get('cpu').stickyLeft, 88 + 260)
+  assert.equal(byKey.get('memory').stickyLeft, 88 + 260 + 64)
+})

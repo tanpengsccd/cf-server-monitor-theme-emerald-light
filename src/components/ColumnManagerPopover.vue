@@ -1,0 +1,133 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { currentLang, t } from '../utils/i18n.js'
+import { getColumnLabel, getColumnPurpose } from '../utils/tableColumns.js'
+
+const props = defineProps({
+  availableColumns: { type: Array, default: () => [] },
+  pinnedColumns: { type: Array, default: () => [] },
+  hiddenColumns: { type: Array, default: () => [] },
+  narrowGuardActive: { type: Boolean, default: false },
+  sysConfig: { type: Object, default: () => ({}) }
+})
+
+const emit = defineEmits(['toggle-pin', 'toggle-hide', 'reset'])
+
+const open = ref(false)
+const rootRef = ref(null)
+
+const pinnedSet = computed(() => new Set(props.pinnedColumns))
+const hiddenSet = computed(() => new Set(props.hiddenColumns))
+
+const pinnedCount = computed(() =>
+  props.availableColumns.filter(col => col.pinnable && pinnedSet.value.has(col.key) && !hiddenSet.value.has(col.key)).length
+)
+
+const onDocumentClick = (e) => {
+  if (!open.value || !rootRef.value) return
+  if (!rootRef.value.contains(e.target)) open.value = false
+}
+
+onMounted(() => document.addEventListener('click', onDocumentClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+</script>
+
+<template>
+  <div ref="rootRef" class="relative">
+    <button
+      type="button"
+      class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-emerald-500/40 hover:text-foreground"
+      :class="open && 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'"
+      :title="t('colManagerTitle')"
+      @click.stop="open = !open"
+    >
+      <Icon icon="tabler:columns-3" width="15" height="15" />
+      <span>{{ t('colManager') }}</span>
+      <span class="rounded bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+        {{ pinnedCount }}
+      </span>
+    </button>
+
+    <div
+      v-if="open"
+      class="absolute right-0 top-10 z-40 w-80 rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
+    >
+      <div class="mb-2 flex items-center justify-between border-b border-border/60 pb-2">
+        <div class="flex items-center gap-1.5 font-semibold text-foreground">
+          <Icon icon="tabler:pin" width="15" height="15" class="text-emerald-500" />
+          <span>{{ t('colManagerTitle') }}</span>
+        </div>
+        <button
+          type="button"
+          class="rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+          @click="emit('reset')"
+        >
+          {{ t('colManagerReset') }}
+        </button>
+      </div>
+
+      <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
+        {{ t('colManagerDesc') }}
+      </p>
+
+      <div
+        v-if="narrowGuardActive"
+        class="mb-2 flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[10.5px] leading-snug text-amber-600 dark:text-amber-300"
+      >
+        <Icon icon="tabler:device-tablet" width="14" height="14" class="mt-0.5 shrink-0" />
+        <span>{{ t('colNarrowGuardTip') }}</span>
+      </div>
+
+      <div class="max-h-72 space-y-1 overflow-y-auto pr-1">
+        <div
+          v-for="col in availableColumns"
+          :key="col.key"
+          class="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="truncate font-medium text-foreground">
+              {{ getColumnLabel(col, sysConfig, t) }}
+            </div>
+            <div class="truncate text-[10px] text-muted-foreground">
+              {{ getColumnPurpose(col, currentLang) }}
+            </div>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <!-- Pin to Left toggle -->
+            <button
+              v-if="col.pinnable"
+              type="button"
+              class="inline-flex size-7 items-center justify-center rounded-md border text-xs transition-colors"
+              :class="pinnedSet.has(col.key) && !hiddenSet.has(col.key)
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'"
+              :title="t('colPinTip')"
+              @click="emit('toggle-pin', col.key)"
+            >
+              <Icon
+                :icon="pinnedSet.has(col.key) && !hiddenSet.has(col.key) ? 'tabler:pin-filled' : 'tabler:pin'"
+                width="14"
+                height="14"
+              />
+            </button>
+
+            <!-- Show / Hide toggle -->
+            <button
+              v-if="col.hideable"
+              type="button"
+              class="inline-flex size-7 items-center justify-center rounded-md border text-xs transition-colors"
+              :class="!hiddenSet.has(col.key)
+                ? 'border-transparent text-foreground hover:bg-muted'
+                : 'border-border/70 bg-muted/40 text-muted-foreground/60 hover:text-foreground'"
+              @click="emit('toggle-hide', col.key)"
+            >
+              <Icon :icon="hiddenSet.has(col.key) ? 'tabler:eye-off' : 'tabler:eye'" width="14" height="14" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

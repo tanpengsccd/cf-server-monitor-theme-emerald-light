@@ -1,0 +1,105 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, defineAsyncComponent } from 'vue'
+import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
+import { formatBytesSplit } from '../utils/format.js'
+import { t } from '../utils/i18n.js'
+
+const props = defineProps({
+  stats: { type: Object, required: true },
+  servers: { type: Array, default: () => [] },
+  regionStats: { type: Object, default: () => ({}) }
+})
+
+const WorldMapPanel = defineAsyncComponent(() => import('./WorldMapPanel.vue'))
+const { perf } = usePerformanceSettings()
+
+const totalTrafficSplit = computed(() =>
+  formatBytesSplit((Number(props.stats.globalNetRx) || 0) + (Number(props.stats.globalNetTx) || 0))
+)
+const txSplit = computed(() => formatBytesSplit(Number(props.stats.globalNetTx) || 0))
+const rxSplit = computed(() => formatBytesSplit(Number(props.stats.globalNetRx) || 0))
+const speedOutSplit = computed(() => formatBytesSplit(Number(props.stats.globalSpeedOut) || 0))
+const speedInSplit = computed(() => formatBytesSplit(Number(props.stats.globalSpeedIn) || 0))
+const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
+</script>
+
+<template>
+  <section class="space-y-3">
+    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 tabular-nums">
+      <!-- Online / Total -->
+      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ t('onlineNodes') }}</span>
+          <Icon icon="tabler:server-2" width="16" height="16" class="text-emerald-500/70" />
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span class="text-xl font-bold text-emerald-600 dark:text-emerald-400">{{ stats.online }}</span>
+          <span class="text-xs text-muted-foreground">/ {{ stats.total }}</span>
+          <span
+            v-if="stats.offline > 0"
+            class="ml-auto rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-500"
+          >
+            {{ stats.offline }} {{ t('offline') }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Regions -->
+      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ t('worldMapTitle') }}</span>
+          <Icon icon="tabler:world" width="16" height="16" class="text-emerald-500/70" />
+        </div>
+        <div class="flex items-baseline gap-1">
+          <span class="text-xl font-bold">{{ regionCount }}</span>
+          <span class="text-xs text-muted-foreground">{{ t('worldMapRegions') }}</span>
+        </div>
+      </div>
+
+      <!-- Cumulative Traffic -->
+      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ t('totalTraffic') }}</span>
+          <Icon icon="tabler:arrows-up-down" width="16" height="16" class="text-emerald-500/70" />
+        </div>
+        <div class="flex items-baseline justify-between gap-1">
+          <div class="flex items-baseline gap-1">
+            <span class="text-xl font-bold">{{ totalTrafficSplit.value }}</span>
+            <span class="text-xs text-muted-foreground">{{ totalTrafficSplit.unit }}</span>
+          </div>
+          <span class="hidden text-[10px] text-muted-foreground xl:inline">
+            ↑{{ txSplit.value }}{{ txSplit.unit }} ↓{{ rxSplit.value }}{{ rxSplit.unit }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Live Upload -->
+      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ t('realtimeUp') }}</span>
+          <Icon icon="tabler:chevrons-up" width="16" height="16" class="text-emerald-500/70" />
+        </div>
+        <div class="flex items-baseline gap-1">
+          <span class="text-xl font-bold text-emerald-600 dark:text-emerald-400">{{ speedOutSplit.value }}</span>
+          <span class="text-xs text-muted-foreground">{{ speedOutSplit.unit }}/s</span>
+        </div>
+      </div>
+
+      <!-- Live Download -->
+      <div class="emerald-surface col-span-2 flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3 sm:col-span-1">
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{{ t('realtimeDown') }}</span>
+          <Icon icon="tabler:chevrons-down" width="16" height="16" class="text-sky-500/70" />
+        </div>
+        <div class="flex items-baseline gap-1">
+          <span class="text-xl font-bold text-sky-600 dark:text-sky-400">{{ speedInSplit.value }}</span>
+          <span class="text-xs text-muted-foreground">{{ speedInSplit.unit }}/s</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Optional lightweight ECharts 2D World Map (mounted ONLY when enabled in Performance Settings) -->
+    <WorldMapPanel v-if="perf.showWorldMap" :servers="servers" />
+  </section>
+</template>

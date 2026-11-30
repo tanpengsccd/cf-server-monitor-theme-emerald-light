@@ -1,0 +1,546 @@
+import { hasValidDiskIo, parseGpuInfo } from './format.js'
+import { normalizeProbeValue, PROBE_DEFS, resolveProbeLabel } from './latencyTriState.js'
+
+export const BASE_ANCHOR_COLUMNS = Object.freeze(['status', 'os', 'name'])
+
+export const DEFAULT_PINNED_COLUMNS = Object.freeze([
+  'status',
+  'os',
+  'name',
+  'cpu',
+  'memory',
+  'disk',
+  'traffic'
+])
+
+/**
+ * Complete canonical column definitions for NodeList (Compact & Detail modes).
+ * - `group: 'anchor'`   -> Always leftmost & pinned on desktop
+ * - `group: 'compact'`  -> Shown in both Compact & Detail modes
+ * - `group: 'extended'` -> Shown in Detail mode; missing values render pure blank space
+ * - `group: 'action'`   -> Logged-in edit button
+ * - `singleOnly: true`  -> Shown in Detail Single-Line mode; absorbed into primary column's 2nd line in Multi-Line mode
+ * - `optionalCheck`     -> Only displayed as a column when at least 1 node in the site has this data
+ */
+export const TABLE_COLUMNS = Object.freeze([
+  {
+    key: 'status',
+    group: 'anchor',
+    labelKey: 'colStatus',
+    widthPx: 44,
+    pinnable: false,
+    hideable: false,
+    purposeZh: '实时在线状态（最近 5 分钟内有上报即视为在线）。',
+    purposeEn: 'Live online status (online if reported within the last 5 minutes).'
+  },
+  {
+    key: 'os',
+    group: 'anchor',
+    labelKey: 'colOs',
+    widthPx: 44,
+    pinnable: false,
+    hideable: false,
+    purposeZh: '服务器操作系统发行版图标。',
+    purposeEn: 'Server operating system distribution icon.'
+  },
+  {
+    key: 'name',
+    group: 'anchor',
+    labelKey: 'colNode',
+    widthPx: 180,
+    multiWidthPx: 184,
+    sortable: true,
+    sortKey: 'name',
+    pinnable: false,
+    hideable: false,
+    purposeZh: '节点名称与所在地区旗帜；点击整行打开节点详情弹窗。',
+    purposeEn: 'Node name and region flag; click row to open full detail modal.'
+  },
+  {
+    key: 'cpu',
+    group: 'compact',
+    labelKey: 'colCpu',
+    widthPx: 90,
+    multiWidthPx: 110,
+    sortable: true,
+    sortKey: 'cpu',
+    pinnable: true,
+    hideable: false,
+    purposeZh: '处理器当前占用百分比；多行详情模式下同步展示 1/5/15 分钟系统负载。',
+    purposeEn: 'Current CPU utilization %; multi-line detail mode also shows 1/5/15m load avg.'
+  },
+  {
+    key: 'memory',
+    group: 'compact',
+    labelKey: 'colMemory',
+    widthPx: 90,
+    multiWidthPx: 108,
+    sortable: true,
+    sortKey: 'memory',
+    pinnable: true,
+    hideable: false,
+    purposeZh: '物理内存 (RAM) 占用比例；多行详情模式下同步展示已用/总容量。',
+    purposeEn: 'Physical RAM usage %; multi-line detail mode also shows used/total memory.'
+  },
+  {
+    key: 'disk',
+    group: 'compact',
+    labelKey: 'colDisk',
+    widthPx: 90,
+    multiWidthPx: 108,
+    sortable: true,
+    sortKey: 'disk',
+    pinnable: true,
+    hideable: false,
+    purposeZh: '主存储分区硬盘占用比例；多行详情模式下同步展示已用/总容量。',
+    purposeEn: 'Disk space usage %; multi-line detail mode also shows used/total storage.'
+  },
+  {
+    key: 'traffic',
+    group: 'compact',
+    labelKey: 'colTraffic',
+    widthPx: 232,
+    multiWidthPx: 244,
+    sortable: true,
+    sortKey: 'trafficUsed',
+    pinnable: true,
+    hideable: false,
+    requiresTrafficConfig: true,
+    purposeZh: '本计费周期流量占比、剩余配额、每月重置日及按日均消耗预估的可用时长；悬停查看完整周期分析。',
+    purposeEn: 'Cycle traffic usage %, remaining quota, reset day, and burn-rate usable forecast.'
+  },
+  {
+    key: 'rate',
+    group: 'compact',
+    labelKey: 'colRate',
+    widthPx: 132,
+    multiWidthPx: 146,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '网卡当前即时上行 (↑) 与下行 (↓) 传输速率；多行详情模式下同步展示开机累计流量。',
+    purposeEn: 'Live interface upload (↑) and download (↓) speed; multi-line mode also shows cumulative boot traffic.'
+  },
+  {
+    key: 'latency',
+    group: 'compact',
+    labelKey: 'colLatency',
+    widthPx: 124,
+    multiWidthPx: 128,
+    pinnable: true,
+    hideable: true,
+    requiresLatencyConfig: true,
+    purposeZh: '最近 2 小时三网探测延迟趋势小图与当前均值；点击直接弹出三网延迟/丢包详情图表。',
+    purposeEn: '2-hour 3-network latency sparkline and average; click to open quick latency modal.'
+  },
+
+  // ==================== EXTENDED DETAIL COLUMNS ====================
+  {
+    key: 'load',
+    group: 'extended',
+    labelKey: 'colLoad',
+    widthPx: 124,
+    sortable: true,
+    sortKey: 'load',
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    purposeZh: '1 / 5 / 15 分钟系统平均负载，反映等待 CPU 或磁盘 I/O 的进程队列长度；通常低于核心数代表充裕。',
+    purposeEn: '1 / 5 / 15m load averages reflecting runnable & I/O-waiting queue depth.'
+  },
+  {
+    key: 'coresArch',
+    group: 'extended',
+    labelKey: 'colCoresArch',
+    widthPx: 112,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '处理器逻辑核心数与指令集架构（如 x86_64 / aarch64），悬停查看完整 CPU 型号。',
+    purposeEn: 'Logical CPU core count and architecture (x86_64/arm64); hover for CPU model.'
+  },
+  {
+    key: 'ramDetail',
+    group: 'extended',
+    labelKey: 'colRamDetail',
+    widthPx: 112,
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    purposeZh: '物理内存已用容量与总容量（精确字节折算），便于直观评估剩余内存余量。',
+    purposeEn: 'Exact physical RAM used vs total capacity.'
+  },
+  {
+    key: 'swap',
+    group: 'extended',
+    labelKey: 'colSwap',
+    widthPx: 104,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '虚拟交换空间 (Swap) 已用/总量；未配置 Swap 时留空占位，高占用常提示物理内存偏紧。',
+    purposeEn: 'Swap space used vs total; left blank when unconfigured.'
+  },
+  {
+    key: 'diskDetail',
+    group: 'extended',
+    labelKey: 'colDiskDetail',
+    widthPx: 112,
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    purposeZh: '硬盘已用空间与总容量，用于核对大盘机器的实际剩余存储空间。',
+    purposeEn: 'Exact disk space used vs total storage.'
+  },
+  {
+    key: 'diskIo',
+    group: 'extended',
+    labelKey: 'colDiskIo',
+    widthPx: 152,
+    pinnable: true,
+    hideable: true,
+    optionalCheck: servers => servers.some(s => hasValidDiskIo(s?.disk)),
+    purposeZh: '实时磁盘读写速率、IOPS、await 响应延迟与繁忙度 (util%)；无磁盘 I/O 数据时留空占位。',
+    purposeEn: 'Live disk read/write throughput, IOPS, await latency, and utilization %.'
+  },
+  {
+    key: 'gpu',
+    group: 'extended',
+    labelKey: 'colGpu',
+    widthPx: 132,
+    pinnable: true,
+    hideable: true,
+    optionalCheck: servers => servers.some(s => parseGpuInfo(s?.gpu_info).length > 0),
+    purposeZh: '节点搭载的独立显卡型号及实时核心占用率；无 GPU 时留空占位。',
+    purposeEn: 'GPU device model and compute utilization %; blank if no GPU.'
+  },
+  {
+    key: 'trafficDetail',
+    group: 'extended',
+    labelKey: 'colTrafficDetail',
+    widthPx: 156,
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    requiresTrafficConfig: true,
+    purposeZh: '本计费周期月度上行 (↑) 与下行 (↓) 拆分流量，用于判断入站或出站哪侧消耗更高。',
+    purposeEn: 'Monthly cycle upload (↑) and download (↓) traffic breakdown.'
+  },
+  {
+    key: 'trafficDaily',
+    group: 'extended',
+    labelKey: 'colTrafficDaily',
+    widthPx: 134,
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    requiresTrafficConfig: true,
+    purposeZh: '本周期日均流量消耗速率（重置首日按至少 1 天平滑防抖）与距下次重置天数。',
+    purposeEn: 'Smoothed cycle daily average burn rate and days remaining until reset.'
+  },
+  {
+    key: 'netTotal',
+    group: 'extended',
+    labelKey: 'colNetTotal',
+    widthPx: 134,
+    pinnable: true,
+    hideable: true,
+    singleOnly: true,
+    purposeZh: '自上次开机以来网卡累计传输的总上行与总下行流量（区别于按重置日清零的月度统计）。',
+    purposeEn: 'Cumulative upload/download bytes since last boot.'
+  },
+  {
+    key: 'connections',
+    group: 'extended',
+    labelKey: 'colConnections',
+    widthPx: 104,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '当前活跃的 TCP 与 UDP 套接字连接数；异常激增通常反映高并发或异常连接。',
+    purposeEn: 'Active TCP and UDP socket connection counts.'
+  },
+  {
+    key: 'processes',
+    group: 'extended',
+    labelKey: 'colProcesses',
+    widthPx: 76,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '操作系统当前驻留的进程总数，持续异常攀升可能存在僵尸进程或进程泄漏。',
+    purposeEn: 'Total running OS process count.'
+  },
+  {
+    key: 'ipStack',
+    group: 'extended',
+    labelKey: 'colIpStack',
+    widthPx: 74,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '探针上报的公网 IPv4 / IPv6 协议栈连通性（公开接口仅返回可达状态，不暴露真实 IP）。',
+    purposeEn: 'Public IPv4 / IPv6 reachability reported by the agent.'
+  },
+  {
+    key: 'uptime',
+    group: 'extended',
+    labelKey: 'colUptime',
+    widthPx: 92,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '服务器自上次启动以来持续稳定运行的时长，便于发现意外重启。',
+    purposeEn: 'Continuous uptime since last system boot.'
+  },
+  {
+    key: 'joinTime',
+    group: 'extended',
+    labelKey: 'colJoinTime',
+    widthPx: 98,
+    sortable: true,
+    sortKey: 'joinTime',
+    pinnable: true,
+    hideable: true,
+    purposeZh: '该节点首次加入监控平台的创建日期，也是“按加入时间”排序的依据。',
+    purposeEn: 'Date when the node was first added to CF-Server-Monitor.'
+  },
+  {
+    key: 'osKernel',
+    group: 'extended',
+    labelKey: 'colOsKernel',
+    widthPx: 164,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '完整操作系统版本、Linux/系统内核版本与探针 Agent 版本，便于运维排查兼容性。',
+    purposeEn: 'Full OS distribution, kernel build, and monitoring agent version.'
+  },
+  {
+    key: 'billing',
+    group: 'extended',
+    labelKey: 'colBilling',
+    widthPx: 142,
+    pinnable: true,
+    hideable: true,
+    requiresBillingConfig: true,
+    purposeZh: '实例费用、计费周期与距到期剩余天数；未设置费用和到期日时留空占位。',
+    purposeEn: 'Instance pricing, billing cycle, and remaining days until expiration.'
+  },
+
+  // Fixed carrier probe columns (always fixed slot; false -> pure blank, null -> Timeout, 0 -> valid!)
+  ...PROBE_DEFS.slice(0, 4).map(def => ({
+    key: `probe_${def.key}`,
+    probeKey: def.key,
+    probeDef: def,
+    group: 'extended',
+    labelKey: null,
+    widthPx: 102,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '该节点到对应运营商线路的实时往返延迟 (RTT) 与丢包率；未配置留空，超时标红显示“超时”。',
+    purposeEn: 'Measured RTT latency and packet loss to this carrier; blank if disabled, Timeout if failed.'
+  })),
+
+  // Optional custom probe nodes 1..4 (each column appears only if >=1 node reports it)
+  ...PROBE_DEFS.slice(4).map(def => ({
+    key: `probe_${def.key}`,
+    probeKey: def.key,
+    probeDef: def,
+    group: 'extended',
+    labelKey: null,
+    widthPx: 102,
+    pinnable: true,
+    hideable: true,
+    optionalCheck: servers => servers.some(
+      s => normalizeProbeValue(s?.[def.pingField]).state !== 'disabled'
+        || normalizeProbeValue(s?.[def.lossField]).state !== 'disabled'
+    ),
+    purposeZh: '该节点到自定义探测目标的实时延迟与丢包率；未配置时该格纯留白占位。',
+    purposeEn: 'Latency & packet loss to this custom probe target; blank when unconfigured.'
+  })),
+
+  {
+    key: 'tags',
+    group: 'extended',
+    labelKey: 'colTags',
+    widthPx: 156,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '管理员为节点标注的自定义业务/线路标签；未设置标签时留空占位。',
+    purposeEn: 'Custom node tags configured by the administrator.'
+  },
+  {
+    key: 'actions',
+    group: 'action',
+    labelKey: 'colActions',
+    widthPx: 50,
+    pinnable: false,
+    hideable: false,
+    requiresLogin: true,
+    purposeZh: '已登录管理员快捷跳转后台并直接打开该节点的编辑弹窗。',
+    purposeEn: 'Logged-in shortcut to open this server in /admin edit modal.'
+  }
+])
+
+export const DEFAULT_MIN_COL_WIDTH = 64
+export const DEFAULT_MAX_COL_WIDTH = 520
+
+export function isColumnResizable(col) {
+  if (!col) return false
+  if (col.resizable === false) return false
+  return !['status', 'os', 'actions'].includes(col.key)
+}
+
+export function getColumnWidthBounds(col) {
+  const min = Number(col?.minWidthPx) > 0
+    ? Number(col.minWidthPx)
+    : (col?.key === 'name' ? 110 : col?.key === 'traffic' ? 150 : DEFAULT_MIN_COL_WIDTH)
+  const max = Number(col?.maxWidthPx) > 0 ? Number(col.maxWidthPx) : DEFAULT_MAX_COL_WIDTH
+  return { min, max }
+}
+
+export function clampColumnWidth(col, rawWidth) {
+  const n = Math.round(Number(rawWidth))
+  if (!Number.isFinite(n) || n <= 0) return null
+  const { min, max } = getColumnWidthBounds(col)
+  return Math.max(min, Math.min(max, n))
+}
+
+export function getColumnLabel(col, sysConfig = {}, translateFn = k => k) {
+  if (col.probeDef) {
+    return resolveProbeLabel(col.probeDef, sysConfig)
+  }
+  return translateFn(col.labelKey || col.key)
+}
+
+export function getColumnPurpose(col, lang = 'zh') {
+  return String(lang || '').startsWith('zh') ? col.purposeZh : col.purposeEn
+}
+
+/**
+ * Computes ordered columns, sticky left offsets, and responsive narrow-screen freeze protection.
+ *
+ * Rules:
+ * 1. In Compact mode: only `anchor`, `compact`, and logged-in `action` columns are shown (no horizontal sprawl).
+ * 2. In Detail mode:
+ *    - `singleOnly` columns are included when `rowDensity === 'single'`, absorbed into compact columns when `'multi'`.
+ *    - `optionalCheck` columns (diskIo, gpu, node_1..4) appear only when >=1 server in `allServers` has data.
+ *    - User-hidden columns (`hiddenKeys`) are excluded (anchors & non-hideable core columns stay visible).
+ *    - Pinned columns (`pinnedKeys`, always including anchors) are moved to the LEFT in canonical order.
+ * 3. Responsive 65% Freeze Guard:
+ *    - If total width of pinned columns exceeds `containerWidth * 0.65`, automatically fall back to freezing
+ *      ONLY the base anchor columns (`status`, `os`, `name`, or just `name` on ultra-narrow `<420px` screens)
+ *      so the right scrollable area is never choked out!
+ */
+export function resolveTableLayout({
+  detailMode = false,
+  rowDensity = 'single',
+  allServers = [],
+  sysConfig = {},
+  showHomeSparklines = true,
+  isLoggedIn = false,
+  pinnedKeys = DEFAULT_PINNED_COLUMNS,
+  hiddenKeys = [],
+  columnWidths = {},
+  containerWidth = 1440
+} = {}) {
+  const showTraffic = sysConfig?.show_tf !== false
+  const showLatency = sysConfig?.show_three_net_details === true && showHomeSparklines
+  const showBilling = sysConfig?.show_price !== false || sysConfig?.show_expire !== false || isLoggedIn
+  const pinnedSet = new Set([...BASE_ANCHOR_COLUMNS, ...(Array.isArray(pinnedKeys) ? pinnedKeys : [])])
+  const hiddenSet = new Set(Array.isArray(hiddenKeys) ? hiddenKeys : [])
+  const isMulti = detailMode && rowDensity === 'multi'
+
+  // Eligible columns (used both for rendering and for ColumnManager popover list)
+  const availableColumns = TABLE_COLUMNS.filter((col) => {
+    if (col.requiresLogin && !isLoggedIn) return false
+    if (col.requiresTrafficConfig && !showTraffic) return false
+    if (col.requiresLatencyConfig && !showLatency) return false
+    if (col.requiresBillingConfig && !showBilling) return false
+    if (!detailMode && col.group === 'extended') return false
+    if (isMulti && col.singleOnly) return false
+    if (col.optionalCheck && !col.optionalCheck(allServers)) return false
+    return true
+  })
+
+  // Apply user visibility filter (only in Detail mode for hideable columns)
+  const visibleColumns = availableColumns.filter((col) => {
+    if (!detailMode) return true
+    if (col.hideable && hiddenSet.has(col.key)) return false
+    return true
+  })
+
+  // Partition into pinned (left) and scrollable (right) when in Detail mode
+  let ordered
+  if (detailMode) {
+    const pinnedCols = visibleColumns.filter(col => col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key)))
+    const scrollCols = visibleColumns.filter(col => !(col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key))))
+    ordered = [...pinnedCols, ...scrollCols]
+  } else {
+    ordered = visibleColumns
+  }
+
+  const customWidths = columnWidths && typeof columnWidths === 'object' ? columnWidths : {}
+  const resolvedWidth = (col) => {
+    if (isColumnResizable(col) && Object.prototype.hasOwnProperty.call(customWidths, col.key)) {
+      const clamped = clampColumnWidth(col, customWidths[col.key])
+      if (clamped !== null) return clamped
+    }
+    return isMulti && col.multiWidthPx ? col.multiWidthPx : col.widthPx
+  }
+
+  // Determine effective sticky set with 65% responsive guard
+  const safeContainerWidth = Number(containerWidth) > 0 ? Number(containerWidth) : 1440
+  let effectiveStickyKeys = new Set()
+  let narrowGuardActive = false
+
+  if (detailMode) {
+    const requestedPinned = ordered.filter(col => col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key)))
+    const requestedPinnedWidth = requestedPinned.reduce((sum, col) => sum + resolvedWidth(col), 0)
+
+    if (requestedPinnedWidth <= safeContainerWidth * 0.65) {
+      effectiveStickyKeys = new Set(requestedPinned.map(c => c.key))
+    } else {
+      narrowGuardActive = true
+      const anchorWidth = ordered
+        .filter(col => col.group === 'anchor')
+        .reduce((sum, col) => sum + resolvedWidth(col), 0)
+      if (anchorWidth <= safeContainerWidth * 0.65) {
+        effectiveStickyKeys = new Set(BASE_ANCHOR_COLUMNS)
+      } else {
+        effectiveStickyKeys = new Set(['name'])
+      }
+    }
+  }
+
+  let leftOffset = 0
+  let lastStickyKey = null
+  const finalColumns = ordered.map((col) => {
+    const widthPx = resolvedWidth(col)
+    const isPinnedPref = col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key))
+    const isSticky = effectiveStickyKeys.has(col.key)
+    const stickyLeft = isSticky ? leftOffset : null
+    if (isSticky) {
+      leftOffset += widthPx
+      lastStickyKey = col.key
+    }
+    return {
+      ...col,
+      effectiveWidthPx: widthPx,
+      hasCustomWidth: isColumnResizable(col) && Object.prototype.hasOwnProperty.call(customWidths, col.key),
+      resizable: isColumnResizable(col),
+      isPinnedPref,
+      isSticky,
+      stickyLeft,
+      isLastSticky: false
+    }
+  })
+
+  if (lastStickyKey) {
+    const target = finalColumns.find(c => c.key === lastStickyKey)
+    if (target) target.isLastSticky = true
+  }
+
+  const totalWidthPx = finalColumns.reduce((sum, c) => sum + c.effectiveWidthPx, 0)
+
+  return {
+    columns: finalColumns,
+    availableColumns: availableColumns.filter(c => c.group !== 'anchor' && c.group !== 'action'),
+    totalWidthPx,
+    pinnedWidthPx: leftOffset,
+    narrowGuardActive
+  }
+}

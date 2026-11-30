@@ -1,0 +1,228 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
+import ServerDetailContent from '../components/ServerDetailContent.vue'
+import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
+import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
+import { createLiveSocket, fetchServerDetail, isServerOnline } from '../utils/api.js'
+import { buildAdminEntryUrl } from '../utils/config.js'
+import { t } from '../utils/i18n.js'
+import { mergeServerSample } from '../utils/sampleMerge.js'
+
+const route = useRoute()
+const router = useRouter()
+const appState = inject('appState')
+const { perf } = usePerformanceSettings()
+
+const server = ref(null)
+const loading = ref(true)
+const errorMsg = ref('')
+const showTimeoutModal = ref(false)
+const userDeclinedTimeout = ref(false)
+
+let socket = null
+let pendingSample = null
+let flushTimer = null
+let destroyed = false
+
+const serverId = computed(() => String(route.params.id || '').trim())
+const apiIndex = computed(() => {
+  const n = Number.parseInt(route.query.apiIndex, 10)
+  return Number.isInteger(n) && n >= 0 ? n : 0
+})
+
+const mergedSysConfig = computed(() => ({
+  show_price: true,
+  show_expire: true,
+  show_tf: true,
+  show_three_net_details: true,
+  ...(server.value?.sysConfig || {}),
+  ...(appState.probeNameConfig.value || {})
+}))
+
+const editUrl = computed(() =>
+  server.value && appState.isLoggedIn.value
+    ? buildAdminEntryUrl({ editServerId: server.value.id, apiIndex: apiIndex.value })
+    : ''
+)
+
+const closeSocket = () => {
+  if (flushTimer) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+  pendingSample = null
+  if (socket) {
+    try { socket.close() } catch {}
+    socket = null
+  }
+}
+
+const flushSample = () => {
+  flushTimer = null
+  if (!pendingSample || !server.value || destroyed) return
+  server.value = mergeServerSample(server.value, pendingSample.metrics, pendingSample.ts)
+  pendingSample = null
+}
+
+const connectDetailSocket = () => {
+  closeSocket()
+  if (destroyed || userDeclinedTimeout.value || !serverId.value) return
+
+  // Strictly uses subscribe=<id> on standalone detail page (theme-ai-prompt.md Section 3 Rule 2)
+  socket = createLiveSocket(
+    serverId.value,
+    {
+      timeoutMinutes: appState.wsTimeoutMinutes.value || 0,
+      onBatchSample: ({ serverId: incomingId, ts, metrics }) => {
+        if (String(incomingId) !== serverId.value) return
+        pendingSample = pendingSample
+          ? { ts, metrics: { ...pendingSample.metrics, ...metrics } }
+          : { ts, metrics: { ...metrics } }
+        if (!flushTimer) {
+          const delay = Math.max(1000, Number(perf.renderThrottleMs) || 1000)
+          flushTimer = setTimeout(flushSample, delay)
+        }
+      },
+      onStatus: ({ connected, reason }) => {
+        appState.setWsStatus(connected ? 'connected' : (reason === 'reconnecting' ? 'reconnecting' : 'disconnected'))
+      },
+      onTimeout: () => {
+        closeSocket()
+        appState.setWsStatus('disconnected')
+        showTimeoutModal.value = true
+      }
+    },
+    apiIndex.value
+  )
+}
+
+const loadServer = async ({ initial = false } = {}) => {
+  if (!serverId.value) return
+  if (initial) loading.value = true
+  errorMsg.value = ''
+  try {
+    const data = await fetchServerDetail(serverId.value, apiIndex.value)
+    if (destroyed) return
+    server.value = data
+    loading.value = false
+    connectDetailSocket()
+  } catch (err) {
+    if (destroyed) return
+    if (err?.needsTurnstile) {
+      loading.value = false
+      return
+    }
+    errorMsg.value = err?.message || t('loadError')
+    loading.value = false
+  }
+}
+
+const handleTimeoutContinue = () => {
+  showTimeoutModal.value = false
+  userDeclinedTimeout.value = false
+  loadServer({ initial: false })
+}
+
+const handleTimeoutClose = () => {
+  showTimeoutModal.value = false
+  userDeclinedTimeout.value = true
+  closeSocket()
+  appState.setWsStatus('disconnected')
+}
+
+// Page visibility stop-loss for standalone detail route
+useVisibilityLifecycle({
+  onHide: () => {
+    closeSocket()
+    appState.setWsStatus('paused')
+  },
+  onShow: () => {
+    if (userDeclinedTimeout.value) return
+    loadServer({ initial: false })
+  }
+})
+
+watch([serverId, apiIndex], () => {
+  userDeclinedTimeout.value = false
+  loadServer({ initial: true })
+})
+
+onMounted(() => {
+  loadServer({ initial: true })
+})
+
+onBeforeUnmount(() => {
+  destroyed = true
+  closeSocket()
+})
+</script>
+
+<template>
+  <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
+    <!-- Top Back + Title + Edit bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <button
+          type="button"
+          class="inline-flex h-8 items-center gap-1 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          @click="router.push('/')"
+        >
+          <Icon icon="tabler:arrow-left" width="15" height="15" />
+          <span>{{ t('backHome') }}</span>
+        </button>
+
+        <template v-if="server">
+          <span
+            class="inline-block size-2.5 rounded-full"
+            :class="isServerOnline(server) ? 'bg-emerald-500' : 'bg-rose-500'"
+          />
+          <h1 class="text-base font-bold text-foreground">{{ server.name }}</h1>
+        </template>
+      </div>
+
+      <a
+        v-if="editUrl"
+        :href="editUrl"
+        class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+      >
+        <Icon icon="tabler:edit" width="14" height="14" />
+        <span>{{ t('editNode') }}</span>
+      </a>
+    </div>
+
+    <div v-if="loading" class="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
+      <Icon icon="tabler:loader-2" width="22" height="22" class="animate-spin text-emerald-500" />
+      <span>{{ t('loading') }}</span>
+    </div>
+
+    <div
+      v-else-if="errorMsg"
+      class="emerald-surface mx-auto max-w-lg space-y-2 rounded-xl border border-rose-500/35 bg-rose-500/8 p-5 text-xs"
+    >
+      <div class="font-semibold text-rose-500">{{ t('loadError') }}: {{ errorMsg }}</div>
+      <button
+        type="button"
+        class="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+        @click="loadServer({ initial: true })"
+      >
+        {{ t('retry') }}
+      </button>
+    </div>
+
+    <ServerDetailContent
+      v-else-if="server"
+      :server="server"
+      :sys-config="mergedSysConfig"
+      :is-logged-in="appState.isLoggedIn.value"
+    />
+
+    <LiveConnectionTimeoutModal
+      :open="showTimeoutModal"
+      @close="handleTimeoutClose"
+      @continue="handleTimeoutContinue"
+    />
+  </main>
+</template>
