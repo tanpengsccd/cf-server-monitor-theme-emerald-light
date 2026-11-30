@@ -41,7 +41,7 @@ const wsBadge = computed(() => {
 </script>
 
 <template>
-  <header class="emerald-header-blur sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur-md">
+  <header class="emerald-header-blur sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
     <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-3 px-4">
       <button
         type="button"

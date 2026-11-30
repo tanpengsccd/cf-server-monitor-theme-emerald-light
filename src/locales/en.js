@@ -95,7 +95,7 @@ export default {
   rowDensityTip: 'Switch detail table between single-line dedicated columns and compact 2-line cells (stored locally)',
   colManager: 'Columns',
   colManagerTitle: 'Pin & Toggle Detail Columns',
-  colManagerDesc: 'Pinned columns stay frozen on the left; drag header borders to resize (double-click to reset); missing data stays blank.',
+  colManagerDesc: 'Pinned columns stay frozen on the left, Action stays pinned on the right when logged in; drag header borders to resize.',
   colManagerReset: 'Reset Defaults',
   colPinTip: 'Click to pin/unpin on left',
   colResizeTip: 'Drag to resize column (double-click to reset width)',

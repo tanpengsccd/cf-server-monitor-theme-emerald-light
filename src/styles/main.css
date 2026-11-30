@@ -102,6 +102,43 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 100% opaque row status surfaces (shared identically by sticky & scrolling cells to prevent bleed-through) */
+.row-surface-online {
+  background-color: #f2fbf6;
+}
+
+.group:hover .row-surface-online,
+.row-surface-online:hover {
+  background-color: #e4f6ec;
+}
+
+.row-surface-offline {
+  background-color: #fef0f2;
+}
+
+.group:hover .row-surface-offline,
+.row-surface-offline:hover {
+  background-color: #fce2e6;
+}
+
+.dark .row-surface-online {
+  background-color: #0e1b17;
+}
+
+.dark .group:hover .row-surface-online,
+.dark .row-surface-online:hover {
+  background-color: #132620;
+}
+
+.dark .row-surface-offline {
+  background-color: #261318;
+}
+
+.dark .group:hover .row-surface-offline,
+.dark .row-surface-offline:hover {
+  background-color: #33181f;
+}
+
 /* Emerald signature ambient glow — lightweight CSS radial gradient (no heavy SVG blur/blend) */
 .emerald-ambient {
   background: radial-gradient(60% 45% at 50% 0%, rgba(16, 185, 129, 0.16) 0%, rgba(132, 204, 22, 0.06) 45%, transparent 100%);

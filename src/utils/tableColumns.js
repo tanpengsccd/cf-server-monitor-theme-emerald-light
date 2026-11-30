@@ -1,10 +1,9 @@
 import { hasValidDiskIo, parseGpuInfo } from './format.js'
 import { normalizeProbeValue, PROBE_DEFS, resolveProbeLabel } from './latencyTriState.js'
 
-export const BASE_ANCHOR_COLUMNS = Object.freeze(['status', 'os', 'name'])
+export const BASE_ANCHOR_COLUMNS = Object.freeze(['os', 'name'])
 
 export const DEFAULT_PINNED_COLUMNS = Object.freeze([
-  'status',
   'os',
   'name',
   'cpu',
@@ -18,21 +17,11 @@ export const DEFAULT_PINNED_COLUMNS = Object.freeze([
  * - `group: 'anchor'`   -> Always leftmost & pinned on desktop
  * - `group: 'compact'`  -> Shown in both Compact & Detail modes
  * - `group: 'extended'` -> Shown in Detail mode; missing values render pure blank space
- * - `group: 'action'`   -> Logged-in edit button
+ * - `group: 'action'`   -> Logged-in edit button (pinned to the right edge)
  * - `singleOnly: true`  -> Shown in Detail Single-Line mode; absorbed into primary column's 2nd line in Multi-Line mode
  * - `optionalCheck`     -> Only displayed as a column when at least 1 node in the site has this data
  */
 export const TABLE_COLUMNS = Object.freeze([
-  {
-    key: 'status',
-    group: 'anchor',
-    labelKey: 'colStatus',
-    widthPx: 44,
-    pinnable: false,
-    hideable: false,
-    purposeZh: '实时在线状态（最近 5 分钟内有上报即视为在线）。',
-    purposeEn: 'Live online status (online if reported within the last 5 minutes).'
-  },
   {
     key: 'os',
     group: 'anchor',
@@ -40,8 +29,8 @@ export const TABLE_COLUMNS = Object.freeze([
     widthPx: 44,
     pinnable: false,
     hideable: false,
-    purposeZh: '服务器操作系统发行版图标。',
-    purposeEn: 'Server operating system distribution icon.'
+    purposeZh: '服务器操作系统发行版图标（行背景浅绿表示在线，浅红表示离线）。',
+    purposeEn: 'Server operating system icon (light green row = online, light red row = offline).'
   },
   {
     key: 'name',
@@ -372,9 +361,10 @@ export const TABLE_COLUMNS = Object.freeze([
     widthPx: 50,
     pinnable: false,
     hideable: false,
+    stickyRight: true,
     requiresLogin: true,
-    purposeZh: '已登录管理员快捷跳转后台并直接打开该节点的编辑弹窗。',
-    purposeEn: 'Logged-in shortcut to open this server in /admin edit modal.'
+    purposeZh: '已登录管理员快捷跳转后台并直接打开该节点的编辑弹窗（固定在表格右侧）。',
+    purposeEn: 'Logged-in shortcut to open this server in /admin edit modal (pinned on right).'
   }
 ])
 
@@ -384,7 +374,7 @@ export const DEFAULT_MAX_COL_WIDTH = 520
 export function isColumnResizable(col) {
   if (!col) return false
   if (col.resizable === false) return false
-  return !['status', 'os', 'actions'].includes(col.key)
+  return !['os', 'actions'].includes(col.key)
 }
 
 export function getColumnWidthBounds(col) {
@@ -485,8 +475,12 @@ export function resolveTableLayout({
     return isMulti && col.multiWidthPx ? col.multiWidthPx : col.widthPx
   }
 
-  // Determine effective sticky set with 65% responsive guard
+  // Determine effective sticky set with 65% responsive guard (accounting for right-sticky actions column if logged in)
   const safeContainerWidth = Number(containerWidth) > 0 ? Number(containerWidth) : 1440
+  const rightStickyWidth = ordered
+    .filter(col => col.stickyRight)
+    .reduce((sum, col) => sum + resolvedWidth(col), 0)
+  const availableForLeftSticky = Math.max(240, safeContainerWidth - rightStickyWidth)
   let effectiveStickyKeys = new Set()
   let narrowGuardActive = false
 
@@ -494,14 +488,14 @@ export function resolveTableLayout({
     const requestedPinned = ordered.filter(col => col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key)))
     const requestedPinnedWidth = requestedPinned.reduce((sum, col) => sum + resolvedWidth(col), 0)
 
-    if (requestedPinnedWidth <= safeContainerWidth * 0.65) {
+    if (requestedPinnedWidth <= availableForLeftSticky * 0.65) {
       effectiveStickyKeys = new Set(requestedPinned.map(c => c.key))
     } else {
       narrowGuardActive = true
       const anchorWidth = ordered
         .filter(col => col.group === 'anchor')
         .reduce((sum, col) => sum + resolvedWidth(col), 0)
-      if (anchorWidth <= safeContainerWidth * 0.65) {
+      if (anchorWidth <= availableForLeftSticky * 0.65) {
         effectiveStickyKeys = new Set(BASE_ANCHOR_COLUMNS)
       } else {
         effectiveStickyKeys = new Set(['name'])
@@ -515,7 +509,9 @@ export function resolveTableLayout({
     const widthPx = resolvedWidth(col)
     const isPinnedPref = col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key))
     const isSticky = effectiveStickyKeys.has(col.key)
+    const isStickyRight = Boolean(col.stickyRight)
     const stickyLeft = isSticky ? leftOffset : null
+    const stickyRightOffset = isStickyRight ? 0 : null
     if (isSticky) {
       leftOffset += widthPx
       lastStickyKey = col.key
@@ -528,7 +524,9 @@ export function resolveTableLayout({
       isPinnedPref,
       isSticky,
       stickyLeft,
-      isLastSticky: false
+      isLastSticky: false,
+      isStickyRight,
+      stickyRight: stickyRightOffset
     }
   })
 
@@ -544,6 +542,7 @@ export function resolveTableLayout({
     availableColumns: availableColumns.filter(c => c.group !== 'anchor' && c.group !== 'action'),
     totalWidthPx,
     pinnedWidthPx: leftOffset,
+    rightStickyWidthPx: rightStickyWidth,
     narrowGuardActive
   }
 }

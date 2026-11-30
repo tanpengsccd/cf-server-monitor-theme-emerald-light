@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, ref } from 'vue'
 
 const props = defineProps({
   placement: { type: String, default: 'top' },
-  maxWidth: { type: String, default: '280px' },
+  maxWidth: { type: String, default: '340px' },
   disabled: { type: Boolean, default: false }
 })
 

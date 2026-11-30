@@ -95,7 +95,7 @@ export default {
   rowDensityTip: '切换详情表格为单行独立列或多行紧凑列（本地保存）',
   colManager: '列锁定',
   colManagerTitle: '详情列锁定与显隐',
-  colManagerDesc: '锁定列固定在左侧，表头右侧边线可拖拽调宽（双击还原单列默认宽）；缺项单元格纯留白占位。',
+  colManagerDesc: '锁定列固定在左侧，已登录时操作列固定在右侧，表头右侧边线可拖拽调宽（双击还原）；缺项纯留白占位。',
   colManagerReset: '恢复默认',
   colPinTip: '点击锁定/解锁到左侧',
   colResizeTip: '拖拽调整列宽（双击恢复默认宽度）',

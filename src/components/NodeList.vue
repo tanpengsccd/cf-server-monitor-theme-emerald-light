@@ -187,32 +187,61 @@ const gridStyle = computed(() => {
   }
 })
 
+const isHorizontalScroll = computed(() => layout.value.totalWidthPx > containerWidth.value + 1)
+
 const cellStickyStyle = (col) => {
-  if (!col.isSticky) return {}
-  return {
-    position: 'sticky',
-    left: `${col.stickyLeft}px`
+  if (col.isSticky) {
+    return {
+      position: 'sticky',
+      left: `${col.stickyLeft}px`
+    }
   }
+  if (col.isStickyRight) {
+    return {
+      position: 'sticky',
+      right: `${col.stickyRight ?? 0}px`
+    }
+  }
+  return {}
 }
 
 const stickyHeaderClass = (col) => {
-  if (!col.isSticky) return ''
-  return [
-    'z-20 bg-muted',
-    col.isLastSticky && 'border-r border-emerald-500/35 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.38)]'
-  ]
+  if (col.isSticky) {
+    return [
+      'z-20 bg-muted',
+      col.isLastSticky && 'border-r border-emerald-500/35 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.38)]'
+    ]
+  }
+  if (col.isStickyRight) {
+    return [
+      'z-20 bg-muted',
+      isHorizontalScroll.value && 'border-l border-emerald-500/35 shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.34)]'
+    ]
+  }
+  return ''
 }
 
-const stickyCellClass = (col) => {
-  if (!col.isSticky) return ''
-  return [
-    'z-10 bg-card transition-colors group-hover:bg-secondary',
-    col.isLastSticky && 'border-r border-emerald-500/30 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.34)]'
-  ]
+const stickyCellClass = (col, online) => {
+  const surface = online ? 'row-surface-online' : 'row-surface-offline'
+  if (col.isSticky) {
+    return [
+      'z-10 transition-colors',
+      surface,
+      col.isLastSticky && 'border-r border-emerald-500/30 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.34)]'
+    ]
+  }
+  if (col.isStickyRight) {
+    return [
+      'z-10 transition-colors',
+      surface,
+      isHorizontalScroll.value && 'border-l border-emerald-500/30 shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.30)]'
+    ]
+  }
+  return ''
 }
 
 const columnDividerClass = (col, idx, total) => {
-  if (col.isLastSticky || idx === total - 1) return ''
+  if (col.isLastSticky || col.isStickyRight || idx === total - 1) return ''
   return 'border-r border-border/55 dark:border-white/[0.07]'
 }
 
@@ -362,7 +391,7 @@ const openEdit = (vm) => {
             :key="col.key"
             class="group/th relative flex h-9 items-center gap-1 whitespace-nowrap"
             :class="[
-              ['status', 'os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-between px-2',
+              ['os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-between px-2',
               columnDividerClass(col, colIdx, layout.columns.length),
               stickyHeaderClass(col)
             ]"
@@ -434,10 +463,11 @@ const openEdit = (vm) => {
           :key="vm.key"
           role="button"
           tabindex="0"
-          class="group grid cursor-pointer items-stretch bg-card text-xs transition-colors hover:bg-secondary tabular-nums"
+          :data-row-status="vm.online ? 'online' : 'offline'"
+          class="group grid cursor-pointer items-stretch text-xs transition-colors tabular-nums"
           :class="[
             isMultiLine ? 'min-h-[56px]' : 'h-11',
-            !vm.online && 'opacity-75'
+            vm.online ? 'row-surface-online' : 'row-surface-offline'
           ]"
           :style="gridStyle"
           @click="emit('select-node', vm.server)"
@@ -448,24 +478,14 @@ const openEdit = (vm) => {
             :key="col.key"
             class="flex min-w-0 items-center"
             :class="[
-              ['status', 'os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-start px-2',
+              ['os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-start px-2',
               columnDividerClass(col, colIdx, layout.columns.length),
-              stickyCellClass(col)
+              stickyCellClass(col, vm.online)
             ]"
             :style="cellStickyStyle(col)"
           >
-            <!-- 1. STATUS -->
-            <template v-if="col.key === 'status'">
-              <span class="relative inline-flex size-2 rounded-full" :class="vm.online ? 'bg-emerald-500' : 'bg-rose-500'">
-                <span
-                  v-if="perf.enableAnimations && vm.online"
-                  class="animate-ping absolute inset-0 rounded-full bg-emerald-500 opacity-50"
-                />
-              </span>
-            </template>
-
-            <!-- 2. OS -->
-            <template v-else-if="col.key === 'os'">
+            <!-- 1. OS -->
+            <template v-if="col.key === 'os'">
               <img :src="vm.osUrl" :alt="vm.osName" class="size-4 shrink-0" loading="lazy">
             </template>
 
@@ -778,7 +798,7 @@ const openEdit = (vm) => {
 
             <!-- Monthly Up/Down Breakdown (Single-line Detail) -->
             <template v-else-if="col.key === 'trafficDetail'">
-              <HoverTooltip placement="top" class="w-full">
+              <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                   <span class="truncate">↑{{ formatBytesCompact(vm.forecast.txMonthly) }}</span>
                   <span class="truncate">↓{{ formatBytesCompact(vm.forecast.rxMonthly) }}</span>
@@ -791,7 +811,7 @@ const openEdit = (vm) => {
 
             <!-- Daily Burn & Days Until Reset (Single-line Detail) -->
             <template v-else-if="col.key === 'trafficDaily'">
-              <HoverTooltip placement="top" class="w-full">
+              <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="flex w-full items-center justify-between gap-1 text-[11px] text-muted-foreground tabular-nums">
                   <span class="truncate">{{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }}</span>
                   <span class="shrink-0 text-right opacity-85">{{ formatDaysLeft(vm.forecast.daysUntilReset, currentLang) }}</span>

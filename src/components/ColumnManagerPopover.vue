@@ -51,7 +51,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 
     <div
       v-if="open"
-      class="absolute left-0 top-10 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
+      class="absolute left-0 top-10 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
     >
       <div class="mb-2 flex items-center justify-between border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">

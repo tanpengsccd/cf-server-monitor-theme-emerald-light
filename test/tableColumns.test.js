@@ -24,15 +24,29 @@ const SERVERS_WITHOUT_OPT = [
   { id: 's3', ping_node_1: false, loss_node_1: false }
 ]
 
-test('Compact mode renders only core columns without extended sprawl', () => {
-  const layout = resolveTableLayout({
+test('Compact mode renders core columns without status column and freezes actions on right when logged in', () => {
+  const guest = resolveTableLayout({
     detailMode: false,
+    isLoggedIn: false,
     allServers: SERVERS_WITH_OPT,
     sysConfig: { show_tf: true, show_three_net_details: true }
   })
-  const keys = layout.columns.map(c => c.key)
-  assert.deepEqual(keys, ['status', 'os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency'])
-  assert.equal(layout.columns.some(c => c.isSticky), false)
+  const guestKeys = guest.columns.map(c => c.key)
+  assert.deepEqual(guestKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency'])
+  assert.equal(guest.columns.some(c => c.isSticky), false)
+  assert.equal(guest.columns.some(c => c.isStickyRight), false)
+
+  const authed = resolveTableLayout({
+    detailMode: false,
+    isLoggedIn: true,
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true }
+  })
+  const authedKeys = authed.columns.map(c => c.key)
+  assert.deepEqual(authedKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency', 'actions'])
+  const actionsCol = authed.columns.find(c => c.key === 'actions')
+  assert.equal(actionsCol.isStickyRight, true)
+  assert.equal(actionsCol.stickyRight, 0)
 })
 
 test('Detail single-line vs multi-line absorbs singleOnly columns and detects optional hardware/probe columns', () => {
@@ -93,7 +107,7 @@ test('Custom pinning orders pinned columns on left with exact stickyLeft offsets
   })
   assert.equal(wide.narrowGuardActive, false)
   const stickyCols = wide.columns.filter(c => c.isSticky)
-  assert.deepEqual(stickyCols.map(c => c.key), ['status', 'os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'gpu'])
+  assert.deepEqual(stickyCols.map(c => c.key), ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'gpu'])
   // Check exact cumulative offsets
   let expectedLeft = 0
   for (const col of stickyCols) {
@@ -102,7 +116,7 @@ test('Custom pinning orders pinned columns on left with exact stickyLeft offsets
   }
   assert.equal(stickyCols[stickyCols.length - 1].isLastSticky, true)
 
-  // Narrow viewport (1000px): default pinned (~768px > 650px = 65%) triggers narrow guard -> freezes only anchors!
+  // Narrow viewport (1000px): default pinned (~766px > 650px = 65%) triggers narrow guard -> freezes only anchors!
   const narrow = resolveTableLayout({
     detailMode: true,
     rowDensity: 'single',
@@ -113,7 +127,7 @@ test('Custom pinning orders pinned columns on left with exact stickyLeft offsets
   })
   assert.equal(narrow.narrowGuardActive, true)
   const narrowSticky = narrow.columns.filter(c => c.isSticky).map(c => c.key)
-  assert.deepEqual(narrowSticky, ['status', 'os', 'name'])
+  assert.deepEqual(narrowSticky, ['os', 'name'])
 })
 
 test('Hidden columns hide extended columns without allowing anchor removal', () => {
@@ -134,11 +148,12 @@ test('Custom columnWidths clamp to bounds, update stickyLeft offsets, and respec
   const layout = resolveTableLayout({
     detailMode: true,
     rowDensity: 'single',
+    isLoggedIn: true,
     allServers: SERVERS_WITH_OPT,
     sysConfig: { show_tf: true, show_three_net_details: true },
     columnWidths: {
-      status: 300, // non-resizable: must remain 44px!
-      name: 260,   // resized wider (+80px)
+      os: 300,     // non-resizable: must remain 44px!
+      name: 260,   // resized wider
       cpu: 20,     // below min (64px) -> clamped to 64px
       traffic: 999 // above max (520px) -> clamped to 520px
     },
@@ -146,14 +161,16 @@ test('Custom columnWidths clamp to bounds, update stickyLeft offsets, and respec
   })
 
   const byKey = new Map(layout.columns.map(c => [c.key, c]))
-  assert.equal(byKey.get('status').effectiveWidthPx, 44)
+  assert.equal(byKey.get('os').effectiveWidthPx, 44)
   assert.equal(byKey.get('name').effectiveWidthPx, 260)
   assert.equal(byKey.get('name').hasCustomWidth, true)
   assert.equal(byKey.get('cpu').effectiveWidthPx, 64)
   assert.equal(byKey.get('traffic').effectiveWidthPx, 520)
+  assert.equal(byKey.get('actions').isStickyRight, true)
+  assert.equal(byKey.get('actions').stickyRight, 0)
 
   // Verify downstream sticky offsets shifted cleanly
-  assert.equal(byKey.get('name').stickyLeft, 88) // 44 + 44
-  assert.equal(byKey.get('cpu').stickyLeft, 88 + 260)
-  assert.equal(byKey.get('memory').stickyLeft, 88 + 260 + 64)
+  assert.equal(byKey.get('name').stickyLeft, 44)
+  assert.equal(byKey.get('cpu').stickyLeft, 44 + 260)
+  assert.equal(byKey.get('memory').stickyLeft, 44 + 260 + 64)
 })
