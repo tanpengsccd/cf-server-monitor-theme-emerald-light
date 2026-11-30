@@ -88,6 +88,10 @@ test('computeTrafficForecast handles unlimited and exhausted states cleanly', ()
   assert.equal(unlimited.hasLimit, false)
   assert.equal(unlimited.status, 'unlimited')
   assert.equal(unlimited.remainingBytes, null)
+  const unlimitedSummary = formatTrafficInlineSummary(unlimited, 'zh')
+  assert.equal(unlimitedSummary.remainText, '∞')
+  assert.equal(unlimitedSummary.resetText, '15日')
+  assert.equal(unlimitedSummary.forecastBadge, '不限')
 
   const exhausted = computeTrafficForecast({
     traffic_limit: '100',

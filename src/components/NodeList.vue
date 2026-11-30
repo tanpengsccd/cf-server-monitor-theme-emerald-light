@@ -171,8 +171,8 @@ const gridStyle = computed(() => {
   const cols = layout.value.columns
   if (!props.detailMode && !hasAnyCustomWidth.value) {
     const tracks = cols.map((col) => {
-      if (col.key === 'name') return `minmax(${col.effectiveWidthPx}px, 1.15fr)`
-      if (col.key === 'traffic') return `minmax(${col.effectiveWidthPx}px, 1.35fr)`
+      if (col.key === 'name') return `minmax(${col.effectiveWidthPx}px, 1.6fr)`
+      if (col.key === 'traffic') return `minmax(${col.effectiveWidthPx}px, 1fr)`
       return `${col.effectiveWidthPx}px`
     })
     return {
@@ -199,7 +199,7 @@ const stickyHeaderClass = (col) => {
   if (!col.isSticky) return ''
   return [
     'z-20 bg-muted',
-    col.isLastSticky && 'border-r border-emerald-500/30 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.38)]'
+    col.isLastSticky && 'border-r border-emerald-500/35 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.38)]'
   ]
 }
 
@@ -207,8 +207,13 @@ const stickyCellClass = (col) => {
   if (!col.isSticky) return ''
   return [
     'z-10 bg-card transition-colors group-hover:bg-secondary',
-    col.isLastSticky && 'border-r border-emerald-500/25 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.34)]'
+    col.isLastSticky && 'border-r border-emerald-500/30 shadow-[6px_0_14px_-4px_rgba(0,0,0,0.34)]'
   ]
+}
+
+const columnDividerClass = (col, idx, total) => {
+  if (col.isLastSticky || idx === total - 1) return ''
+  return 'border-r border-border/55 dark:border-white/[0.07]'
 }
 
 const rowViewModels = computed(() => {
@@ -328,16 +333,10 @@ const openEdit = (vm) => {
 
 <template>
   <div class="space-y-1.5">
-    <!-- Subtle hint bar in Detail Mode -->
-    <div v-if="detailMode" class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
-      <span class="flex items-center gap-1.5">
-        <Icon icon="tabler:pin" width="13" height="13" class="text-emerald-500" />
-        <span>{{ t('colManagerDesc') }}</span>
-      </span>
-      <span v-if="layout.narrowGuardActive" class="flex items-center gap-1 text-amber-500">
-        <Icon icon="tabler:device-tablet" width="13" height="13" />
-        <span>{{ t('colNarrowGuardTip') }}</span>
-      </span>
+    <!-- Narrow-screen guard alert (only shown when triggered) -->
+    <div v-if="detailMode && layout.narrowGuardActive" class="flex items-center gap-1.5 px-1 text-[11px] text-amber-500">
+      <Icon icon="tabler:device-tablet" width="13" height="13" />
+      <span>{{ t('colNarrowGuardTip') }}</span>
     </div>
 
     <!-- Scrollable Freeze-Pane Table Container -->
@@ -346,18 +345,25 @@ const openEdit = (vm) => {
       data-table-scroller="true"
       class="w-full overflow-x-auto rounded-xl border border-border/70 bg-card"
     >
-      <div class="divide-y divide-border/50" :style="{ width: (detailMode || hasAnyCustomWidth) ? `${layout.totalWidthPx}px` : undefined, minWidth: (detailMode || hasAnyCustomWidth) ? '100%' : '820px' }">
+      <div
+        class="divide-y divide-border/50"
+        :style="{
+          width: (detailMode || hasAnyCustomWidth) ? `${layout.totalWidthPx}px` : undefined,
+          minWidth: (detailMode || hasAnyCustomWidth) ? '100%' : `${Math.max(820, layout.totalWidthPx)}px`
+        }"
+      >
         <!-- ==================== TABLE HEADER ==================== -->
         <div
           class="grid items-center bg-muted text-[11px] font-medium text-muted-foreground select-none"
           :style="gridStyle"
         >
           <div
-            v-for="col in layout.columns"
+            v-for="(col, colIdx) in layout.columns"
             :key="col.key"
             class="group/th relative flex h-9 items-center gap-1 whitespace-nowrap"
             :class="[
               ['status', 'os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-between px-2',
+              columnDividerClass(col, colIdx, layout.columns.length),
               stickyHeaderClass(col)
             ]"
             :style="cellStickyStyle(col)"
@@ -413,10 +419,10 @@ const openEdit = (vm) => {
               @dblclick.stop="emit('reset-column-width', col.key)"
             >
               <span
-                class="h-4 w-[2px] rounded-full transition-colors"
+                class="w-[2px] rounded-full transition-colors"
                 :class="resizingKey === col.key
                   ? 'h-full bg-emerald-500'
-                  : 'bg-border/70 group-hover/th:bg-emerald-500/70'"
+                  : 'h-4 bg-transparent group-hover/th:bg-emerald-500/75'"
               />
             </div>
           </div>
@@ -438,11 +444,12 @@ const openEdit = (vm) => {
           @keydown.enter.prevent="emit('select-node', vm.server)"
         >
           <div
-            v-for="col in layout.columns"
+            v-for="(col, colIdx) in layout.columns"
             :key="col.key"
             class="flex min-w-0 items-center"
             :class="[
               ['status', 'os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-start px-2',
+              columnDividerClass(col, colIdx, layout.columns.length),
               stickyCellClass(col)
             ]"
             :style="cellStickyStyle(col)"
@@ -497,11 +504,11 @@ const openEdit = (vm) => {
               <HoverTooltip placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
-                    <span class="w-9 shrink-0 text-[11px] font-medium">{{ vm.cpuPct.toFixed(0) }}%</span>
+                    <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.cpuPct.toFixed(0) }}%</span>
                     <ProgressBar :percentage="vm.cpuPct" :tone="getUsageTone(vm.cpuPct)" :height="4" />
                   </div>
-                  <div v-if="isMultiLine" class="mt-0.5 truncate text-[10px] text-muted-foreground">
-                    {{ vm.load.load1.toFixed(2) }} / {{ vm.load.load5.toFixed(2) }} / {{ vm.load.load15.toFixed(2) }}
+                  <div v-if="isMultiLine" class="mt-0.5 truncate text-right text-[10px] text-muted-foreground tabular-nums">
+                    {{ vm.load.load1.toFixed(2) }}/{{ vm.load.load5.toFixed(2) }}/{{ vm.load.load15.toFixed(2) }}
                   </div>
                 </div>
                 <template #content>
@@ -522,10 +529,10 @@ const openEdit = (vm) => {
               <HoverTooltip placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
-                    <span class="w-9 shrink-0 text-[11px] font-medium">{{ vm.ramPct.toFixed(0) }}%</span>
+                    <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.ramPct.toFixed(0) }}%</span>
                     <ProgressBar :percentage="vm.ramPct" :tone="getUsageTone(vm.ramPct)" :height="4" />
                   </div>
-                  <div v-if="isMultiLine" class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  <div v-if="isMultiLine" class="mt-0.5 truncate text-right text-[10px] text-muted-foreground tabular-nums">
                     {{ formatMbCompact(vm.ramUsed) }} / {{ formatMbCompact(vm.ramTotal) }}
                   </div>
                 </div>
@@ -547,10 +554,10 @@ const openEdit = (vm) => {
               <HoverTooltip placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
-                    <span class="w-9 shrink-0 text-[11px] font-medium">{{ vm.diskPct.toFixed(0) }}%</span>
+                    <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.diskPct.toFixed(0) }}%</span>
                     <ProgressBar :percentage="vm.diskPct" :tone="getUsageTone(vm.diskPct)" :height="4" />
                   </div>
-                  <div v-if="isMultiLine" class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  <div v-if="isMultiLine" class="mt-0.5 truncate text-right text-[10px] text-muted-foreground tabular-nums">
                     {{ formatMbCompact(vm.diskUsed) }} / {{ formatMbCompact(vm.diskTotal) }}
                   </div>
                 </div>
@@ -566,40 +573,41 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- 7. TRAFFIC (+ Line 2 Up/Down & Daily Avg in Multi-line Detail) -->
+            <!-- 7. TRAFFIC (5-slot aligned sub-grid + Line 2 aligned breakdown in Multi-line Detail) -->
             <template v-else-if="col.key === 'traffic'">
               <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="flex w-full min-w-0 flex-col justify-center">
-                  <div class="flex w-full min-w-0 items-center gap-1.5 whitespace-nowrap">
-                    <span class="w-9 shrink-0 text-[11px] font-semibold" :class="forecastBadgeClass(vm.forecast.status)">
+                  <div
+                    data-traffic-grid="true"
+                    class="grid w-full min-w-0 grid-cols-[46px_30px_54px_28px_minmax(0,1fr)] items-center gap-1.5 whitespace-nowrap tabular-nums"
+                  >
+                    <span class="truncate text-right text-[11px] font-semibold" :class="forecastBadgeClass(vm.forecast.status)">
                       {{ vm.trafficInline.pctText }}
                     </span>
-                    <div class="w-10 shrink-0">
-                      <ProgressBar
-                        :percentage="vm.forecast.hasLimit ? vm.forecast.usagePercent : 0"
-                        :tone="vm.forecast.status"
-                        :height="4"
-                      />
-                    </div>
-                    <span class="truncate text-[11px] text-muted-foreground">
-                      <template v-if="vm.forecast.hasLimit">
-                        <span>{{ vm.trafficInline.remainText }}</span>
-                        <span class="mx-1 opacity-50">·</span>
-                        <span>{{ vm.trafficInline.resetText }}</span>
-                        <span class="mx-1 opacity-50">·</span>
-                        <span class="font-medium" :class="forecastBadgeClass(vm.forecast.status)">
-                          {{ vm.trafficInline.forecastBadge }}
-                        </span>
-                      </template>
-                      <template v-else>
-                        {{ vm.trafficInline.metaText }}
-                      </template>
+                    <ProgressBar
+                      :percentage="vm.forecast.hasLimit ? vm.forecast.usagePercent : 0"
+                      :tone="vm.forecast.status"
+                      :height="4"
+                    />
+                    <span class="truncate text-right text-[11px] text-muted-foreground">
+                      {{ vm.trafficInline.remainText }}
+                    </span>
+                    <span class="truncate text-right text-[11px] text-muted-foreground/80">
+                      {{ vm.trafficInline.resetText }}
+                    </span>
+                    <span class="truncate text-left text-[11px] font-medium" :class="forecastBadgeClass(vm.forecast.status)">
+                      {{ vm.trafficInline.forecastBadge }}
                     </span>
                   </div>
-                  <div v-if="isMultiLine" class="mt-0.5 truncate text-[10px] text-muted-foreground">
-                    ↑{{ formatBytesCompact(vm.forecast.txMonthly) }} ↓{{ formatBytesCompact(vm.forecast.rxMonthly) }} ·
-                    {{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }} ·
-                    {{ formatDaysLeft(vm.forecast.daysUntilReset, currentLang) }}
+                  <div
+                    v-if="isMultiLine"
+                    class="mt-0.5 grid w-full min-w-0 grid-cols-[62px_62px_minmax(0,1fr)] items-center gap-1.5 text-[10px] text-muted-foreground tabular-nums"
+                  >
+                    <span class="truncate">↑{{ formatBytesCompact(vm.forecast.txMonthly) }}</span>
+                    <span class="truncate">↓{{ formatBytesCompact(vm.forecast.rxMonthly) }}</span>
+                    <span class="truncate text-right">
+                      {{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }} · {{ formatDaysLeft(vm.forecast.daysUntilReset, currentLang) }}
+                    </span>
                   </div>
                 </div>
                 <template #content>
@@ -608,15 +616,20 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- 8. RATE (+ Line 2 Cumulative Traffic in Multi-line Detail) -->
+            <!-- 8. RATE (2-column aligned up/down sub-grid + Line 2 Cumulative Traffic in Multi-line Detail) -->
             <template v-else-if="col.key === 'rate'">
-              <div class="flex w-full flex-col justify-center whitespace-nowrap">
-                <div class="flex items-center gap-1.5 text-[11px]">
-                  <span class="text-emerald-600 dark:text-emerald-400">↑{{ formatSpeedCompact(vm.server.net_out_speed) }}</span>
-                  <span class="text-sky-600 dark:text-sky-400">↓{{ formatSpeedCompact(vm.server.net_in_speed) }}</span>
+              <div class="flex w-full min-w-0 flex-col justify-center whitespace-nowrap">
+                <div data-rate-grid="true" class="grid w-full grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+                  <span class="truncate text-emerald-600 dark:text-emerald-400">
+                    ↑{{ formatSpeedCompact(vm.server.net_out_speed) }}
+                  </span>
+                  <span class="truncate text-sky-600 dark:text-sky-400">
+                    ↓{{ formatSpeedCompact(vm.server.net_in_speed) }}
+                  </span>
                 </div>
-                <div v-if="isMultiLine" class="mt-0.5 truncate text-[10px] text-muted-foreground">
-                  Σ↑{{ formatBytesCompact(vm.server.net_tx) }} ↓{{ formatBytesCompact(vm.server.net_rx) }}
+                <div v-if="isMultiLine" class="mt-0.5 grid w-full grid-cols-2 gap-1.5 text-[10px] text-muted-foreground tabular-nums">
+                  <span class="truncate">Σ↑{{ formatBytesCompact(vm.server.net_tx) }}</span>
+                  <span class="truncate">↓{{ formatBytesCompact(vm.server.net_rx) }}</span>
                 </div>
               </div>
             </template>
@@ -635,10 +648,15 @@ const openEdit = (vm) => {
 
             <!-- Load 1/5/15 (Single-line Detail only) -->
             <template v-else-if="col.key === 'load'">
-              <HoverTooltip placement="top">
-                <span class="truncate text-[11px] font-medium" :class="(vm.cores > 0 && vm.load.load1 >= vm.cores) ? 'text-amber-500' : 'text-foreground/90'">
-                  {{ vm.load.load1.toFixed(2) }} / {{ vm.load.load5.toFixed(2) }} / {{ vm.load.load15.toFixed(2) }}
-                </span>
+              <HoverTooltip placement="top" class="w-full">
+                <div
+                  class="grid w-full grid-cols-3 gap-1 text-right text-[11px] font-medium tabular-nums"
+                  :class="(vm.cores > 0 && vm.load.load1 >= vm.cores) ? 'text-amber-500' : 'text-foreground/90'"
+                >
+                  <span class="truncate">{{ vm.load.load1.toFixed(2) }}</span>
+                  <span class="truncate opacity-80">{{ vm.load.load5.toFixed(2) }}</span>
+                  <span class="truncate opacity-70">{{ vm.load.load15.toFixed(2) }}</span>
+                </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colLoad') }}</div>
@@ -719,10 +737,11 @@ const openEdit = (vm) => {
 
             <!-- Disk IO (Pure blank when node has no Disk IO) -->
             <template v-else-if="col.key === 'diskIo'">
-              <HoverTooltip v-if="vm.diskIoValid" placement="top">
-                <span class="truncate text-[11px] text-muted-foreground">
-                  R{{ formatSpeedCompact(vm.server.disk.read_bps) }} W{{ formatSpeedCompact(vm.server.disk.write_bps) }}
-                </span>
+              <HoverTooltip v-if="vm.diskIoValid" placement="top" class="w-full">
+                <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                  <span class="truncate">R {{ formatSpeedCompact(vm.server.disk.read_bps) }}</span>
+                  <span class="truncate">W {{ formatSpeedCompact(vm.server.disk.write_bps) }}</span>
+                </div>
                 <template #content>
                   <div class="w-60 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colDiskIo') }}</div>
@@ -759,10 +778,11 @@ const openEdit = (vm) => {
 
             <!-- Monthly Up/Down Breakdown (Single-line Detail) -->
             <template v-else-if="col.key === 'trafficDetail'">
-              <HoverTooltip placement="top">
-                <span class="truncate text-[11px] text-muted-foreground">
-                  ↑{{ formatBytesCompact(vm.forecast.txMonthly) }} ↓{{ formatBytesCompact(vm.forecast.rxMonthly) }}
-                </span>
+              <HoverTooltip placement="top" class="w-full">
+                <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                  <span class="truncate">↑{{ formatBytesCompact(vm.forecast.txMonthly) }}</span>
+                  <span class="truncate">↓{{ formatBytesCompact(vm.forecast.rxMonthly) }}</span>
+                </div>
                 <template #content>
                   <TrafficTooltipContent :forecast="vm.forecast" />
                 </template>
@@ -771,10 +791,11 @@ const openEdit = (vm) => {
 
             <!-- Daily Burn & Days Until Reset (Single-line Detail) -->
             <template v-else-if="col.key === 'trafficDaily'">
-              <HoverTooltip placement="top">
-                <span class="truncate text-[11px] text-muted-foreground">
-                  {{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }} · {{ formatDaysLeft(vm.forecast.daysUntilReset, currentLang) }}
-                </span>
+              <HoverTooltip placement="top" class="w-full">
+                <div class="flex w-full items-center justify-between gap-1 text-[11px] text-muted-foreground tabular-nums">
+                  <span class="truncate">{{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }}</span>
+                  <span class="shrink-0 text-right opacity-85">{{ formatDaysLeft(vm.forecast.daysUntilReset, currentLang) }}</span>
+                </div>
                 <template #content>
                   <TrafficTooltipContent :forecast="vm.forecast" />
                 </template>
@@ -783,10 +804,11 @@ const openEdit = (vm) => {
 
             <!-- Cumulative Net TX/RX (Single-line Detail) -->
             <template v-else-if="col.key === 'netTotal'">
-              <HoverTooltip placement="top">
-                <span class="truncate text-[11px] text-muted-foreground">
-                  ↑{{ formatBytesCompact(vm.server.net_tx) }} ↓{{ formatBytesCompact(vm.server.net_rx) }}
-                </span>
+              <HoverTooltip placement="top" class="w-full">
+                <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                  <span class="truncate">↑{{ formatBytesCompact(vm.server.net_tx) }}</span>
+                  <span class="truncate">↓{{ formatBytesCompact(vm.server.net_rx) }}</span>
+                </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colNetTotal') }}</div>
@@ -801,10 +823,11 @@ const openEdit = (vm) => {
 
             <!-- TCP / UDP Connections -->
             <template v-else-if="col.key === 'connections'">
-              <HoverTooltip v-if="(vm.server.tcp_conn || 0) > 0 || (vm.server.udp_conn || 0) > 0" placement="top">
-                <span class="truncate text-[11px] text-muted-foreground">
-                  T{{ vm.server.tcp_conn || 0 }} / U{{ vm.server.udp_conn || 0 }}
-                </span>
+              <HoverTooltip v-if="(vm.server.tcp_conn || 0) > 0 || (vm.server.udp_conn || 0) > 0" placement="top" class="w-full">
+                <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                  <span class="truncate">T {{ vm.server.tcp_conn || 0 }}</span>
+                  <span class="truncate">U {{ vm.server.udp_conn || 0 }}</span>
+                </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colConnections') }}</div>
@@ -937,18 +960,20 @@ const openEdit = (vm) => {
 
             <!-- Individual Probe Columns (ct, cu, cm, bd, node_1..4): false -> PURE BLANK, null -> Timeout, 0 -> valid! -->
             <template v-else-if="col.probeKey">
-              <HoverTooltip v-if="vm.probes[col.probeKey]?.active" placement="top">
-                <span class="truncate text-[11px] font-medium" :class="getLatencyToneClass(vm.probes[col.probeKey].ping)">
-                  <template v-if="vm.probes[col.probeKey].ping.state === 'timeout'">{{ t('timeout') }}</template>
-                  <template v-else-if="vm.probes[col.probeKey].ping.state === 'ok'">{{ Math.round(vm.probes[col.probeKey].ping.value) }}ms</template>
-                  <template v-else>--</template>
+              <HoverTooltip v-if="vm.probes[col.probeKey]?.active" placement="top" class="w-full">
+                <div class="flex w-full items-center justify-between gap-1 text-[11px] tabular-nums">
+                  <span class="truncate font-medium" :class="getLatencyToneClass(vm.probes[col.probeKey].ping)">
+                    <template v-if="vm.probes[col.probeKey].ping.state === 'timeout'">{{ t('timeout') }}</template>
+                    <template v-else-if="vm.probes[col.probeKey].ping.state === 'ok'">{{ Math.round(vm.probes[col.probeKey].ping.value) }}ms</template>
+                    <template v-else>--</template>
+                  </span>
                   <span
                     v-if="vm.probes[col.probeKey].loss.state !== 'disabled'"
-                    class="ml-1 text-[10px] text-muted-foreground"
+                    class="shrink-0 text-right text-[10px] text-muted-foreground"
                   >
                     {{ vm.probes[col.probeKey].loss.state === 'timeout' ? t('timeout') : `${Number(vm.probes[col.probeKey].loss.value).toFixed(vm.probes[col.probeKey].loss.value === 0 ? 0 : 1)}%` }}
                   </span>
-                </span>
+                </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ getColumnLabel(col, sysConfig, t) }}</div>

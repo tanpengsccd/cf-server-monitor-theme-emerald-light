@@ -71,10 +71,11 @@ const headlineProbe = computed(() => {
 </script>
 
 <template>
-  <HoverTooltip v-if="hasAnyDisplay" placement="top" max-width="260px">
+  <HoverTooltip v-if="hasAnyDisplay" placement="top" max-width="260px" :class="compact && 'w-full'">
     <button
       type="button"
-      class="group/ping flex w-full items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-emerald-500/10"
+      class="group/ping flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-emerald-500/10"
+      :class="compact ? 'justify-between' : 'justify-end gap-2'"
       :aria-label="`${server.name} ${t('colLatency')}`"
       @click.stop="emit('open-ping', server)"
     >
@@ -93,7 +94,7 @@ const headlineProbe = computed(() => {
       <span
         v-if="headlineProbe"
         class="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums"
-        :class="getLatencyToneClass(headlineProbe.norm)"
+        :class="[getLatencyToneClass(headlineProbe.norm), compact && 'w-11 text-right']"
       >
         {{ headlineProbe.text }}
       </span>

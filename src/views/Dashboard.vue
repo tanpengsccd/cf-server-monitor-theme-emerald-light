@@ -419,48 +419,132 @@ const handleOpenPing = (server) => {
         :region-stats="regionStats"
       />
 
-      <!-- Unified Toolbar: Groups + Search + Detail Mode Toggle + 9-Way Sort + View Mode -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <!-- Group Tabs -->
-        <div class="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border/70 bg-muted/45 p-1">
-          <button
-            v-for="group in groups"
-            :key="group"
-            type="button"
-            class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="selectedGroup === group
-              ? 'bg-background text-emerald-600 shadow-xs dark:text-emerald-400'
-              : 'text-muted-foreground hover:text-foreground'"
-            @click="selectedGroup = group"
-          >
-            {{ group === 'all' ? t('allNodes') : group }}
-          </button>
-        </div>
-
-        <!-- Right Controls -->
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- Search -->
-          <div class="relative">
-            <Icon
-              icon="tabler:search"
-              width="14"
-              height="14"
-              class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('searchPlaceholder')"
-              class="h-8 w-44 rounded-lg border border-border/70 bg-card pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500/60 focus:outline-none sm:w-52"
+      <!-- Unified 2-Row Zero-Jump Toolbar: Big -> Small Mode Controls + Left-Aligned Search -->
+      <div class="space-y-2">
+        <!-- Row 1: Big -> Small Cascading Controls (Left-Anchored, Zero Jump) + Sort (Right-Anchored) -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- 1. Big: Card View vs Row View (Always leftmost, fixed position) -->
+            <div
+              role="group"
+              data-toolbar-view="true"
+              class="inline-flex h-8 items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-xs"
             >
+              <button
+                type="button"
+                class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
+                :class="viewMode === 'card'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'text-muted-foreground hover:text-foreground'"
+                :title="t('viewCard')"
+                @click="viewMode = 'card'"
+              >
+                <Icon icon="tabler:layout-grid" width="14" height="14" />
+                <span>{{ t('viewCard') }}</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
+                :class="viewMode === 'list'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'text-muted-foreground hover:text-foreground'"
+                :title="t('viewList')"
+                @click="viewMode = 'list'"
+              >
+                <Icon icon="tabler:table" width="14" height="14" />
+                <span>{{ t('viewList') }}</span>
+              </button>
+            </div>
+
+            <!-- 2. Medium (Row View child): Compact vs Detail Left-Right Segmented Switch -->
+            <template v-if="viewMode === 'list'">
+              <span class="hidden h-4 w-px bg-border/70 sm:inline-block" aria-hidden="true" />
+              <div
+                role="group"
+                data-toolbar-detail="true"
+                class="inline-flex h-8 items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-xs"
+                :title="t('detailModeTip')"
+              >
+                <button
+                  type="button"
+                  class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
+                  :class="!detailMode
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'text-muted-foreground hover:text-foreground'"
+                  @click="detailMode = false"
+                >
+                  <Icon icon="tabler:list" width="14" height="14" />
+                  <span>{{ t('compactMode') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
+                  :class="detailMode
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'text-muted-foreground hover:text-foreground'"
+                  @click="detailMode = true"
+                >
+                  <Icon icon="tabler:list-details" width="14" height="14" />
+                  <span>{{ t('detailMode') }}</span>
+                </button>
+              </div>
+
+              <!-- 3. Small (Detail Mode child): Single-Line vs Multi-Line Segmented Switch -->
+              <template v-if="detailMode">
+                <span class="hidden h-4 w-px bg-border/70 sm:inline-block" aria-hidden="true" />
+                <div
+                  role="group"
+                  data-toolbar-density="true"
+                  class="inline-flex h-8 items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-xs"
+                  :title="t('rowDensityTip')"
+                >
+                  <button
+                    type="button"
+                    class="inline-flex h-full items-center rounded-md px-2.5 font-medium transition-colors"
+                    :class="rowDensity === 'single'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground hover:text-foreground'"
+                    @click="rowDensity = 'single'"
+                  >
+                    {{ t('rowSingleLine') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex h-full items-center rounded-md px-2.5 font-medium transition-colors"
+                    :class="rowDensity === 'multi'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground hover:text-foreground'"
+                    @click="rowDensity = 'multi'"
+                  >
+                    {{ t('rowMultiLine') }}
+                  </button>
+                </div>
+
+                <!-- 4. Fine (Detail Mode child): Column Pinning & Visibility Manager -->
+                <ColumnManagerPopover
+                  data-toolbar-colmanager="true"
+                  :available-columns="tableLayoutMeta.availableColumns"
+                  :pinned-columns="pinnedColumns"
+                  :hidden-columns="hiddenColumns"
+                  :narrow-guard-active="tableLayoutMeta.narrowGuardActive"
+                  :sys-config="mergedSysConfig"
+                  @toggle-pin="toggleColumnPin"
+                  @toggle-hide="toggleColumnVisibility"
+                  @reset="resetColumnPreferences"
+                />
+              </template>
+            </template>
           </div>
 
-          <!-- 9-Dimension Sort Selector + Direction + Offline Last -->
-          <div class="flex items-center overflow-hidden rounded-lg border border-border/70 bg-card text-xs">
+          <!-- 9-Dimension Sort Selector + Direction + Offline Last (Right-Anchored) -->
+          <div
+            data-toolbar-sort="true"
+            class="ml-auto flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-border/70 bg-card text-xs"
+          >
             <select
               :value="sortKey"
               :aria-label="t('sortLabel')"
-              class="h-8 bg-transparent pl-2.5 pr-1 text-xs font-medium text-foreground focus:outline-none"
+              class="h-full bg-transparent pl-2.5 pr-1 text-xs font-medium text-foreground focus:outline-none"
               @change="e => selectSortKey(e.target.value)"
             >
               <option v-for="opt in sortOptions" :key="opt.key" :value="opt.key" class="bg-popover text-popover-foreground">
@@ -469,7 +553,7 @@ const handleOpenPing = (server) => {
             </select>
             <button
               type="button"
-              class="inline-flex h-8 w-7 items-center justify-center border-l border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+              class="inline-flex h-full w-7 items-center justify-center border-l border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
               :title="sortDir === 1 ? t('sortAsc') : t('sortDesc')"
               @click="toggleSortDir"
             >
@@ -477,7 +561,7 @@ const handleOpenPing = (server) => {
             </button>
             <button
               type="button"
-              class="inline-flex h-8 items-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
+              class="inline-flex h-full items-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
               :class="offlineLast
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'text-muted-foreground hover:bg-muted'"
@@ -488,91 +572,52 @@ const handleOpenPing = (server) => {
               <span class="hidden sm:inline">{{ t('offlineLast') }}</span>
             </button>
           </div>
+        </div>
 
-          <!-- Client-Persisted Detail Mode Toggle + Row Density (1-Line / 2-Line) + Column Pinning Manager -->
-          <div v-if="viewMode === 'list'" class="flex items-center gap-1.5">
-            <button
-              type="button"
-              class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
-              :class="detailMode
-                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                : 'border-border/70 bg-card text-muted-foreground hover:text-foreground'"
-              :title="t('detailModeTip')"
-              @click="toggleDetailMode"
-            >
-              <Icon :icon="detailMode ? 'tabler:list-details' : 'tabler:list'" width="15" height="15" />
-              <span>{{ detailMode ? t('detailMode') : t('compactMode') }}</span>
-            </button>
-
-            <template v-if="detailMode">
-              <!-- Single-Line vs Multi-Line Row Density Switch -->
-              <div
-                class="flex items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-[11px]"
-                :title="t('rowDensityTip')"
-              >
-                <button
-                  type="button"
-                  class="rounded-md px-2 py-1 font-medium transition-colors"
-                  :class="rowDensity === 'single'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'text-muted-foreground hover:text-foreground'"
-                  @click="rowDensity = 'single'"
-                >
-                  {{ t('rowSingleLine') }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded-md px-2 py-1 font-medium transition-colors"
-                  :class="rowDensity === 'multi'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'text-muted-foreground hover:text-foreground'"
-                  @click="rowDensity = 'multi'"
-                >
-                  {{ t('rowMultiLine') }}
-                </button>
-              </div>
-
-              <!-- Column Pinning & Visibility Manager -->
-              <ColumnManagerPopover
-                :available-columns="tableLayoutMeta.availableColumns"
-                :pinned-columns="pinnedColumns"
-                :hidden-columns="hiddenColumns"
-                :narrow-guard-active="tableLayoutMeta.narrowGuardActive"
-                :sys-config="mergedSysConfig"
-                @toggle-pin="toggleColumnPin"
-                @toggle-hide="toggleColumnVisibility"
-                @reset="resetColumnPreferences"
+        <!-- Row 2: Left-Aligned Search + Group Tabs + Optional Inline Detail Tip -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex max-w-full flex-wrap items-center gap-2">
+            <!-- Left-Aligned Search -->
+            <div data-toolbar-search="true" class="relative shrink-0">
+              <Icon
+                icon="tabler:search"
+                width="14"
+                height="14"
+                class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
               />
-            </template>
+              <input
+                v-model="searchQuery"
+                type="text"
+                :placeholder="t('searchPlaceholder')"
+                class="h-8 w-56 rounded-lg border border-border/70 bg-card pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500/60 focus:outline-none sm:w-64"
+              >
+            </div>
+
+            <!-- Group Tabs -->
+            <div class="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border/70 bg-muted/45 p-0.5">
+              <button
+                v-for="group in groups"
+                :key="group"
+                type="button"
+                class="h-7 shrink-0 rounded-md px-2.5 text-xs font-medium transition-colors"
+                :class="selectedGroup === group
+                  ? 'bg-background text-emerald-600 shadow-xs dark:text-emerald-400'
+                  : 'text-muted-foreground hover:text-foreground'"
+                @click="selectedGroup = group"
+              >
+                {{ group === 'all' ? t('allNodes') : group }}
+              </button>
+            </div>
           </div>
 
-          <!-- View Switch: Row List vs Card Grid -->
-          <div class="flex items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5">
-            <button
-              type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors"
-              :class="viewMode === 'list'
-                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                : 'text-muted-foreground hover:text-foreground'"
-              :title="t('viewList')"
-              @click="viewMode = 'list'"
-            >
-              <Icon icon="tabler:table" width="14" height="14" />
-              <span class="hidden md:inline">{{ t('viewList') }}</span>
-            </button>
-            <button
-              type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors"
-              :class="viewMode === 'card'
-                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                : 'text-muted-foreground hover:text-foreground'"
-              :title="t('viewCard')"
-              @click="viewMode = 'card'"
-            >
-              <Icon icon="tabler:layout-grid" width="14" height="14" />
-              <span class="hidden md:inline">{{ t('viewCard') }}</span>
-            </button>
-          </div>
+          <!-- Inline Detail Mode Hint (Desktop Right, Zero Vertical Jump) -->
+          <span
+            v-if="viewMode === 'list' && detailMode"
+            class="hidden items-center gap-1 text-[11px] text-muted-foreground xl:inline-flex"
+          >
+            <Icon icon="tabler:pin" width="12" height="12" class="text-emerald-500" />
+            <span>{{ t('colManagerDesc') }}</span>
+          </span>
         </div>
       </div>
 

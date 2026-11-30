@@ -70,28 +70,39 @@ export function extractActiveProbes(server, nameConfig = {}, { onlyThreeNet = fa
   return result
 }
 
+/**
+ * Latency text color ladder:
+ * - Timeout ONLY -> Red (rose)
+ * - <= 50ms      -> Emerald green
+ * - 51-100ms     -> Lime (green -> yellow-green transition)
+ * - 101-160ms    -> Yellow / Gold (yellow-green -> orange transition)
+ * - > 160ms      -> Orange (never red for reachable latency)
+ */
 export function getLatencyToneClass(pingNorm) {
   if (!pingNorm || pingNorm.state === 'disabled') return 'text-muted-foreground'
-  if (pingNorm.state === 'timeout') return 'text-rose-500 dark:text-rose-400'
-  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'text-emerald-600 dark:text-emerald-400'
-  if (pingNorm.value <= PING.WARNING_THRESHOLD) return 'text-amber-600 dark:text-amber-400'
-  return 'text-rose-600 dark:text-rose-400'
+  if (pingNorm.state === 'timeout') return 'text-rose-600 dark:text-rose-400'
+  if (pingNorm.value <= PING.EXCELLENT_THRESHOLD) return 'text-emerald-600 dark:text-emerald-400'
+  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'text-lime-600 dark:text-lime-400'
+  if (pingNorm.value <= PING.MODERATE_THRESHOLD) return 'text-yellow-600 dark:text-yellow-300'
+  return 'text-orange-600 dark:text-orange-400'
 }
 
 export function getLatencyBarClass(pingNorm) {
   if (!pingNorm || pingNorm.state === 'disabled') return 'bg-muted/60'
-  if (pingNorm.state === 'timeout') return 'bg-rose-500/80'
-  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'bg-emerald-500'
-  if (pingNorm.value <= PING.WARNING_THRESHOLD) return 'bg-amber-500'
-  return 'bg-rose-500'
+  if (pingNorm.state === 'timeout') return 'bg-rose-500'
+  if (pingNorm.value <= PING.EXCELLENT_THRESHOLD) return 'bg-emerald-500'
+  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'bg-lime-500'
+  if (pingNorm.value <= PING.MODERATE_THRESHOLD) return 'bg-yellow-400'
+  return 'bg-orange-500'
 }
 
 export function getLossBarClass(lossNorm) {
   if (!lossNorm || lossNorm.state === 'disabled') return 'bg-muted/60'
-  if (lossNorm.state === 'timeout') return 'bg-rose-500/80'
+  if (lossNorm.state === 'timeout') return 'bg-rose-500'
   if (lossNorm.value <= 0) return 'bg-emerald-500'
-  if (lossNorm.value <= 5) return 'bg-amber-500'
-  return 'bg-rose-500'
+  if (lossNorm.value <= 2) return 'bg-lime-500'
+  if (lossNorm.value <= 5) return 'bg-yellow-400'
+  return 'bg-orange-500'
 }
 
 /**

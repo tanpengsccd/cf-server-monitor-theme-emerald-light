@@ -253,9 +253,12 @@ export function formatDaysLeft(days, lang = 'zh') {
  */
 export function formatTrafficInlineSummary(forecast, lang = 'zh') {
   const isZh = String(lang || '').startsWith('zh')
+  const resetText = isZh ? `${forecast.resetDay}日` : `D${forecast.resetDay}`
   if (!forecast.hasLimit) {
     return {
       pctText: formatBytesCompact(forecast.usedBytes),
+      remainText: '∞',
+      resetText,
       metaText: isZh ? `∞ · ${forecast.resetDay}日重置` : `∞ · D${forecast.resetDay}`,
       forecastBadge: isZh ? '不限' : 'Unlim'
     }
@@ -264,8 +267,7 @@ export function formatTrafficInlineSummary(forecast, lang = 'zh') {
   const pctText = `${forecast.usagePercent.toFixed(1)}%`
   const remainText = isZh
     ? `剩${formatBytesCompact(forecast.remainingBytes)}`
-    : `${formatBytesCompact(forecast.remainingBytes)} left`
-  const resetText = isZh ? `${forecast.resetDay}日` : `D${forecast.resetDay}`
+    : `${formatBytesCompact(forecast.remainingBytes)}`
 
   let forecastBadge = ''
   if (forecast.status === 'exhausted') {
