@@ -32,7 +32,7 @@ test('Compact mode renders core columns without status column and freezes action
     sysConfig: { show_tf: true, show_three_net_details: true }
   })
   const guestKeys = guest.columns.map(c => c.key)
-  assert.deepEqual(guestKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency'])
+  assert.deepEqual(guestKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency_ct', 'latency_cu', 'latency_cm'])
   assert.equal(guest.columns.some(c => c.isSticky), false)
   assert.equal(guest.columns.some(c => c.isStickyRight), false)
 
@@ -43,7 +43,7 @@ test('Compact mode renders core columns without status column and freezes action
     sysConfig: { show_tf: true, show_three_net_details: true }
   })
   const authedKeys = authed.columns.map(c => c.key)
-  assert.deepEqual(authedKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency', 'actions'])
+  assert.deepEqual(authedKeys, ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'rate', 'latency_ct', 'latency_cu', 'latency_cm', 'actions'])
   const actionsCol = authed.columns.find(c => c.key === 'actions')
   assert.equal(actionsCol.isStickyRight, true)
   assert.equal(actionsCol.stickyRight, 0)
@@ -78,7 +78,7 @@ test('Detail single-line vs multi-line absorbs singleOnly columns and detects op
   assert.equal(noOptKeys.includes('gpu'), false)
   assert.equal(noOptKeys.includes('probe_node_1'), false)
 
-  // Multi-line mode absorbs load, ramDetail, diskDetail, trafficDetail, trafficDaily, netTotal
+  // Multi-line mode absorbs load, ramDetail, diskDetail, trafficDetail, trafficDaily, netTotal; Swap is merged into memory; CT/CU/CM are deduplicated
   const multi = resolveTableLayout({
     detailMode: true,
     rowDensity: 'multi',
@@ -90,7 +90,14 @@ test('Detail single-line vs multi-line absorbs singleOnly columns and detects op
   assert.equal(multiKeys.includes('load'), false)
   assert.equal(multiKeys.includes('ramDetail'), false)
   assert.equal(multiKeys.includes('netTotal'), false)
-  assert.ok(multiKeys.includes('swap'))
+  assert.equal(multiKeys.includes('swap'), false)
+  assert.equal(multiKeys.includes('probe_ct'), false)
+  assert.equal(multiKeys.includes('probe_cu'), false)
+  assert.equal(multiKeys.includes('probe_cm'), false)
+  assert.ok(multiKeys.includes('latency_ct'))
+  assert.ok(multiKeys.includes('latency_cu'))
+  assert.ok(multiKeys.includes('latency_cm'))
+  assert.ok(multiKeys.includes('probe_bd'))
   assert.ok(multiKeys.includes('diskIo'))
   assert.ok(multiKeys.includes('gpu'))
 })
@@ -135,12 +142,12 @@ test('Hidden columns hide extended columns without allowing anchor removal', () 
     detailMode: true,
     rowDensity: 'single',
     allServers: SERVERS_WITH_OPT,
-    hiddenKeys: ['name', 'swap', 'tags'],
+    hiddenKeys: ['name', 'ipStack', 'tags'],
     containerWidth: 1440
   })
   const keys = layout.columns.map(c => c.key)
   assert.ok(keys.includes('name'))
-  assert.equal(keys.includes('swap'), false)
+  assert.equal(keys.includes('ipStack'), false)
   assert.equal(keys.includes('tags'), false)
 })
 

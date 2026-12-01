@@ -9,7 +9,7 @@ import { currentLang, t } from '../utils/i18n.js'
 import { extractActiveProbes, getLatencyToneClass } from '../utils/latencyTriState.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
-import { computeExpireSummary, formatServerPrice, isStringFlagEnabled, parseTags } from '../utils/server.js'
+import { computeExpireSummary, copyTextToClipboard, formatServerPrice, getServerIpInfo, parseTags } from '../utils/server.js'
 import { formatDateTime, formatShortDate, formatUptime } from '../utils/time.js'
 import { computeTrafficForecast, formatDaysLeft, formatEstimatedDays } from '../utils/trafficForecast.js'
 import ProgressBar from './ui/ProgressBar.vue'
@@ -115,7 +115,19 @@ const canShowPrice = computed(() => props.sysConfig?.show_price !== false || pro
 const priceText = computed(() => canShowPrice.value ? formatServerPrice(props.server, currentLang.value) : '')
 const expireInfo = computed(() => props.sysConfig?.show_expire !== false ? computeExpireSummary(props.server.expire_date, currentLang.value) : { configured: false })
 const tags = computed(() => parseTags(props.server.tags))
+const ipInfo = computed(() => getServerIpInfo(props.server))
 const adminLoginUrl = computed(() => buildAdminEntryUrl({ apiIndex: props.server.apiIndex || 0 }))
+
+const copiedIp = ref('')
+let copyResetTimer = null
+const handleCopyIp = async (ip) => {
+  if (!ip) return
+  const ok = await copyTextToClipboard(ip)
+  if (!ok) return
+  copiedIp.value = ip
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyResetTimer = setTimeout(() => { copiedIp.value = '' }, 1600)
+}
 </script>
 
 <template>
@@ -263,11 +275,36 @@ const adminLoginUrl = computed(() => buildAdminEntryUrl({ apiIndex: props.server
             <span class="truncate font-medium">{{ server.kernel_version || '--' }}</span>
 
             <span class="text-muted-foreground">Region / IP</span>
-            <span class="flex items-center gap-1.5 font-medium">
+            <span class="flex flex-wrap items-center gap-1.5 font-medium">
               <img v-if="flagUrl" :src="flagUrl" :alt="server.region" class="size-3.5 rounded-[2px]">
-              {{ getRegionDisplayName(server.region, currentLang) || '--' }} ·
-              IPv4 {{ isStringFlagEnabled(server.ip_v4) ? '✓' : '✗' }} ·
-              IPv6 {{ isStringFlagEnabled(server.ip_v6) ? '✓' : '✗' }}
+              <span>{{ getRegionDisplayName(server.region, currentLang) || '--' }}</span>
+              <template v-if="ipInfo.hasRealIp">
+                <button
+                  v-if="ipInfo.ipv4"
+                  type="button"
+                  data-copy-ip="ipv4"
+                  class="inline-flex items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  :title="t('copyIp')"
+                  @click="handleCopyIp(ipInfo.ipv4)"
+                >
+                  <span>{{ ipInfo.ipv4 }}</span>
+                  <Icon :icon="copiedIp === ipInfo.ipv4 ? 'tabler:check' : 'tabler:copy'" width="12" height="12" :class="copiedIp === ipInfo.ipv4 ? 'text-emerald-500' : 'opacity-60'" />
+                </button>
+                <button
+                  v-if="ipInfo.ipv6"
+                  type="button"
+                  data-copy-ip="ipv6"
+                  class="inline-flex max-w-[220px] items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  :title="t('copyIp')"
+                  @click="handleCopyIp(ipInfo.ipv6)"
+                >
+                  <span class="truncate">{{ ipInfo.ipv6 }}</span>
+                  <Icon :icon="copiedIp === ipInfo.ipv6 ? 'tabler:check' : 'tabler:copy'" width="12" height="12" class="shrink-0" :class="copiedIp === ipInfo.ipv6 ? 'text-emerald-500' : 'opacity-60'" />
+                </button>
+              </template>
+              <template v-else>
+                <span>· IPv4 {{ ipInfo.hasV4 ? '✓' : '✗' }} · IPv6 {{ ipInfo.hasV6 ? '✓' : '✗' }}</span>
+              </template>
             </span>
 
             <span class="text-muted-foreground">{{ t('uptime') }} / {{ t('joinDate') }}</span>

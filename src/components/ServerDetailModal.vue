@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl } from '../utils/config.js'
 import { t } from '../utils/i18n.js'
@@ -17,6 +18,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:open'])
 const router = useRouter()
+const { openEditUrl } = useClientPreferences()
 
 const online = computed(() => props.server ? isServerOnline(props.server) : false)
 const editUrl = computed(() =>
@@ -51,14 +53,15 @@ const openFullDetailPage = () => {
     </template>
 
     <template #header-actions>
-      <a
+      <button
         v-if="editUrl"
-        :href="editUrl"
+        type="button"
         class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+        @click="openEditUrl(editUrl)"
       >
         <Icon icon="tabler:edit" width="14" height="14" />
         <span>{{ t('editNode') }}</span>
-      </a>
+      </button>
       <button
         type="button"
         class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"

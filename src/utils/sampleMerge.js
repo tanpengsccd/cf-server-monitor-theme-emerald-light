@@ -1,3 +1,4 @@
+import { extractPublicIpAddress } from './server.js'
 import { normalizeTimestamp } from './time.js'
 
 const PROBE_KEYS = [
@@ -67,6 +68,11 @@ export function mergeServerSample(target, incoming, sampleTs = Date.now()) {
       if (value !== '' && value !== null) {
         next.gpu_info = value
       }
+      continue
+    }
+
+    // Preserve existing real IP address if incoming WS sample only carries a '1' reachability flag
+    if ((key === 'ip_v4' || key === 'ip_v6') && String(value).trim() === '1' && extractPublicIpAddress(next[key])) {
       continue
     }
 

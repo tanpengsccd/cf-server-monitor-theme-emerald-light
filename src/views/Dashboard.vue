@@ -32,6 +32,8 @@ const {
   sortDir,
   offlineLast,
   selectedGroup,
+  latencyWindow,
+  editOpenMode,
   selectSortKey,
   toggleSortDir,
   toggleDetailMode,
@@ -40,10 +42,13 @@ const {
   toggleColumnVisibility,
   setColumnWidth,
   resetColumnWidth,
+  setLatencyWindow,
+  toggleEditOpenMode,
   resetColumnPreferences
 } = useClientPreferences()
 
 const tableLayoutMeta = ref({ availableColumns: [], narrowGuardActive: false })
+const selectedRegion = ref('')
 
 const loading = ref(true)
 const loadError = ref('')
@@ -323,9 +328,13 @@ watch(groups, (list) => {
 const displayServers = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const lang = currentLang.value
+  const regionFilter = selectedRegion.value.trim().toUpperCase()
 
   const filtered = servers.value.filter((srv) => {
     if (selectedGroup.value !== 'all' && String(srv.server_group || '').trim() !== selectedGroup.value) {
+      return false
+    }
+    if (regionFilter && String(srv.region || '').trim().toUpperCase() !== regionFilter) {
       return false
     }
     if (!q) return true
@@ -336,7 +345,11 @@ const displayServers = computed(() => {
       srv.os,
       srv.server_group,
       srv.tags,
-      srv.arch
+      srv.arch,
+      srv.ip_v4_address,
+      srv.ip_v6_address,
+      srv.ip_v4,
+      srv.ip_v6
     ]
     return fields.some(f => String(f || '').toLowerCase().includes(q))
   })
@@ -368,6 +381,11 @@ const handleSelectNode = (server) => {
 
 const handleOpenPing = (server) => {
   activePingKey.value = server._key || buildServerKey(server.id, server.apiIndex || 0)
+}
+
+const handleSelectRegion = (code) => {
+  const normalized = String(code || '').trim().toUpperCase()
+  selectedRegion.value = (!normalized || selectedRegion.value === normalized) ? '' : normalized
 }
 </script>
 
@@ -412,11 +430,13 @@ const handleOpenPing = (server) => {
     </div>
 
     <template v-else>
-      <!-- Overview KPI Cards + Optional 2D World Map -->
+      <!-- Overview KPI Cards + Optional 2D World Map with Country Outlines -->
       <OverviewStats
         :stats="stats"
         :servers="servers"
         :region-stats="regionStats"
+        :selected-region="selectedRegion"
+        @select-region="handleSelectRegion"
       />
 
       <!-- Unified 2-Row Zero-Jump Toolbar: Big -> Small Mode Controls + Left-Aligned Search -->
@@ -608,6 +628,20 @@ const handleOpenPing = (server) => {
                 {{ group === 'all' ? t('allNodes') : group }}
               </button>
             </div>
+
+            <!-- Active Region Filter Chip (set by clicking a country/pin on the 2D World Map) -->
+            <button
+              v-if="selectedRegion"
+              type="button"
+              data-region-filter-chip="true"
+              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-2.5 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
+              :title="t('clearFilter')"
+              @click="selectedRegion = ''"
+            >
+              <Icon icon="tabler:map-pin" width="13" height="13" />
+              <span>{{ t('regionFilterLabel') }}: {{ getRegionDisplayName(selectedRegion, currentLang) }}</span>
+              <Icon icon="tabler:x" width="13" height="13" />
+            </button>
           </div>
 
           <!-- Inline Detail Mode Hint (Desktop Right, Zero Vertical Jump) -->
@@ -641,6 +675,8 @@ const handleOpenPing = (server) => {
         :pinned-columns="pinnedColumns"
         :hidden-columns="hiddenColumns"
         :column-widths="columnWidths"
+        :latency-window="latencyWindow"
+        :edit-open-mode="editOpenMode"
         :sort-key="sortKey"
         :sort-dir="sortDir"
         :now-tick="nowTick"
@@ -650,6 +686,8 @@ const handleOpenPing = (server) => {
         @toggle-pin="toggleColumnPin"
         @resize-column="({ key, width }) => setColumnWidth(key, width)"
         @reset-column-width="resetColumnWidth"
+        @change-latency-window="setLatencyWindow"
+        @toggle-edit-open-mode="toggleEditOpenMode"
         @layout-meta="meta => { tableLayoutMeta = meta }"
       />
 

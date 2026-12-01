@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { appendLiveLatencyPoint, mergeServerSample } from '../src/utils/sampleMerge.js'
+import { getServerIpInfo } from '../src/utils/server.js'
 
 test('mergeServerSample performs incremental merge without wiping omitted report-level fields or join timestamp', () => {
   const original = {
@@ -60,4 +61,28 @@ test('appendLiveLatencyPoint appends bounded points when sample contains 3-net f
   assert.equal(bounded.ping.length, 2)
   assert.equal(bounded.ping[0].ct, null)
   assert.equal(bounded.ping[1].ct, 30)
+})
+
+test('getServerIpInfo resolves real IPv4/IPv6 with fallback and mergeServerSample protects real IPs from WS reachability flags', () => {
+  const adminServer = {
+    ip_v4: '1',
+    ip_v6: '1',
+    ip_v4_address: '203.0.113.88',
+    ip_v6_address: '2001:db8::88'
+  }
+  const adminInfo = getServerIpInfo(adminServer)
+  assert.equal(adminInfo.hasRealIp, true)
+  assert.equal(adminInfo.ipv4, '203.0.113.88')
+  assert.equal(adminInfo.ipv6, '2001:db8::88')
+  assert.equal(adminInfo.primaryIp, '203.0.113.88')
+  assert.equal(adminInfo.stackLabel, 'v4+v6')
+
+  const guestInfo = getServerIpInfo({ ip_v4: '1', ip_v6: '0' })
+  assert.equal(guestInfo.hasRealIp, false)
+  assert.equal(guestInfo.primaryIp, '')
+  assert.equal(guestInfo.stackLabel, 'v4')
+
+  const merged = mergeServerSample({ id: 's1', ip_v4: '198.51.100.7', ip_v6: '2001:db8::7' }, { ip_v4: '1', ip_v6: '1' }, 4000)
+  assert.equal(merged.ip_v4, '198.51.100.7')
+  assert.equal(merged.ip_v6, '2001:db8::7')
 })

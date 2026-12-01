@@ -1,4 +1,5 @@
 import { PING } from './constants.js'
+import { normalizeTimestamp } from './time.js'
 
 export const PROBE_DEFS = Object.freeze([
   { key: 'ct', pingField: 'ping_ct', lossField: 'loss_ct', configNameKey: 'custom_ct_name', fallback: 'CT', color: '#10b981' },
@@ -151,4 +152,121 @@ export function extractHistoryProbeSeries(rows, nameConfig = {}) {
   }
 
   return active
+}
+
+const WINDOW_DURATION_MS = Object.freeze({
+  '30m': 30 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '2h': 120 * 60 * 1000
+})
+
+/**
+ * Pure client-side per-carrier latency & loss summary for homepage 3-net columns.
+ * Zero extra REST/D1 calls: strictly filters & aggregates `server.ping` / `server.loss`
+ * (the 2h window from `/api/servers` plus live WS ticks) and live `ping_<key>` / `loss_<key>`.
+ */
+export function computeCarrierWindowSummary(server, carrierKey, windowKey = 'now', nowMs = Date.now()) {
+  const livePing = normalizeProbeValue(server?.[`ping_${carrierKey}`])
+  const liveLoss = normalizeProbeValue(server?.[`loss_${carrierKey}`])
+  const rawPingWindow = Array.isArray(server?.ping) ? server.ping : []
+  const rawLossWindow = Array.isArray(server?.loss) ? server.loss : []
+
+  const durationMs = WINDOW_DURATION_MS[windowKey] || 0
+  const cutoff = durationMs > 0 ? nowMs - durationMs : 0
+
+  const filterByCutoff = (arr) => {
+    if (!durationMs) return arr
+    return arr.filter((pt) => {
+      const ts = normalizeTimestamp(pt?.ts ?? pt?.timestamp, 0)
+      return ts > 0 && ts >= cutoff
+    })
+  }
+
+  const scopedPingPts = filterByCutoff(rawPingWindow)
+  const scopedLossPts = filterByCutoff(rawLossWindow)
+
+  // Check if carrier has ANY non-disabled data across live fields or the entire 2h window
+  const hasAnyWindowSignal = rawPingWindow.some(pt => normalizeProbeValue(pt?.[carrierKey]).state !== 'disabled')
+    || rawLossWindow.some(pt => normalizeProbeValue(pt?.[carrierKey]).state !== 'disabled')
+  const active = livePing.state !== 'disabled' || liveLoss.state !== 'disabled' || hasAnyWindowSignal
+
+  if (!active) {
+    return {
+      active: false,
+      windowKey,
+      headline: { state: 'disabled', value: null },
+      loss: { state: 'disabled', value: null },
+      minPing: null,
+      maxPing: null,
+      timeoutCount: 0,
+      sampleCount: 0,
+      bars: []
+    }
+  }
+
+  const pingNorms = scopedPingPts.map((pt, idx) => ({
+    key: `${pt?.ts ?? idx}-${idx}`,
+    norm: normalizeProbeValue(pt?.[carrierKey])
+  }))
+  const lossNorms = scopedLossPts.map(pt => normalizeProbeValue(pt?.[carrierKey]))
+
+  const validPings = pingNorms.filter(p => p.norm.state === 'ok').map(p => p.norm.value)
+  const timeoutCount = pingNorms.filter(p => p.norm.state === 'timeout').length
+  const sampleCount = validPings.length + timeoutCount
+  const validLosses = lossNorms.filter(l => l.state === 'ok').map(l => l.value)
+  const lossHasTimeout = lossNorms.some(l => l.state === 'timeout')
+
+  const rawBars = pingNorms.slice(-14).map(({ key, norm }) => {
+    if (norm.state === 'timeout') {
+      return { key, norm, heightPct: 100 }
+    }
+    if (norm.state === 'ok') {
+      return {
+        key,
+        norm,
+        heightPct: Math.max(22, Math.min(100, Math.round((norm.value / 260) * 100)))
+      }
+    }
+    return { key, norm, heightPct: 18 }
+  })
+  const bars = rawBars.some(b => b.norm.state !== 'disabled') ? rawBars : []
+
+  let headline
+  let loss
+  if (windowKey === 'now' || scopedPingPts.length === 0) {
+    headline = livePing
+    loss = liveLoss
+  } else {
+    if (validPings.length > 0) {
+      const avg = validPings.reduce((a, b) => a + b, 0) / validPings.length
+      headline = { state: 'ok', value: avg }
+    } else if (timeoutCount > 0) {
+      headline = { state: 'timeout', value: null }
+    } else {
+      headline = livePing
+    }
+
+    if (validLosses.length > 0) {
+      const avgL = validLosses.reduce((a, b) => a + b, 0) / validLosses.length
+      loss = { state: 'ok', value: avgL }
+    } else if (lossHasTimeout) {
+      loss = { state: 'timeout', value: null }
+    } else {
+      loss = liveLoss
+    }
+  }
+
+  return {
+    active: true,
+    windowKey,
+    headline,
+    loss,
+    livePing,
+    liveLoss,
+    minPing: validPings.length > 0 ? Math.min(...validPings) : null,
+    maxPing: validPings.length > 0 ? Math.max(...validPings) : null,
+    timeoutCount,
+    sampleCount,
+    bars
+  }
 }

@@ -22,6 +22,8 @@ const fillClass = computed(() => {
     case 'warn':
     case 'warning':
       return 'bg-amber-500'
+    case 'info':
+      return 'bg-sky-500/85 dark:bg-sky-400/85'
     case 'unlimited':
       return 'bg-slate-400/60 dark:bg-slate-500/60'
     case 'ok':

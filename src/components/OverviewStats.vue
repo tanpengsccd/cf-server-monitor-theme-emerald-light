@@ -8,8 +8,11 @@ import { t } from '../utils/i18n.js'
 const props = defineProps({
   stats: { type: Object, required: true },
   servers: { type: Array, default: () => [] },
-  regionStats: { type: Object, default: () => ({}) }
+  regionStats: { type: Object, default: () => ({}) },
+  selectedRegion: { type: String, default: '' }
 })
+
+const emit = defineEmits(['select-region'])
 
 const WorldMapPanel = defineAsyncComponent(() => import('./WorldMapPanel.vue'))
 const { perf } = usePerformanceSettings()
@@ -99,7 +102,12 @@ const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
       </div>
     </div>
 
-    <!-- Optional lightweight ECharts 2D World Map (mounted ONLY when enabled in Performance Settings) -->
-    <WorldMapPanel v-if="perf.showWorldMap" :servers="servers" />
+    <!-- Optional lightweight ECharts 2D World Map with real country outlines (mounted ONLY when enabled in Performance Settings) -->
+    <WorldMapPanel
+      v-if="perf.showWorldMap"
+      :servers="servers"
+      :selected-region="selectedRegion"
+      @select-region="emit('select-region', $event)"
+    />
   </section>
 </template>

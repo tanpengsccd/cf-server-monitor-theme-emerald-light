@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
+import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
@@ -26,6 +27,7 @@ const props = defineProps({
 const emit = defineEmits(['select-node', 'open-ping'])
 
 const { perf } = usePerformanceSettings()
+const { openEditUrl } = useClientPreferences()
 
 const online = computed(() => isServerOnline(props.server, props.nowTick))
 const cpuPct = computed(() => Math.max(0, Math.min(100, Number(props.server.cpu) || 0)))
@@ -73,7 +75,7 @@ const forecastToneClass = computed(() => {
 })
 
 const openEdit = () => {
-  if (editUrl.value) window.location.assign(editUrl.value)
+  if (editUrl.value) openEditUrl(editUrl.value)
 }
 </script>
 

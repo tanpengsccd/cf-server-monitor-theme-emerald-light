@@ -10,7 +10,70 @@ const BILLING_SHORT = {
 }
 
 export function isStringFlagEnabled(value) {
-  return value === '1' || value === 1 || value === true || value === 'true'
+  const raw = String(value ?? '').trim().toLowerCase()
+  return Boolean(raw) && raw !== '0' && raw !== 'false'
+}
+
+/**
+ * Extract an actual IP address string (IPv4 or IPv6) when provided by the backend.
+ * Returns empty string for reachability flags ('0', '1', 'true', 'false') or blanks.
+ */
+export function extractPublicIpAddress(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  const lower = raw.toLowerCase()
+  if (lower === '0' || lower === '1' || lower === 'false' || lower === 'true') return ''
+  return raw
+}
+
+/**
+ * Resolve IPv4 / IPv6 real addresses (when available, e.g., admin-authorized backend)
+ * plus reachability flags (safe fallback on standard public endpoints).
+ */
+export function getServerIpInfo(server) {
+  const ipv4 = extractPublicIpAddress(server?.ip_v4_address) || extractPublicIpAddress(server?.ip_v4)
+  const ipv6 = extractPublicIpAddress(server?.ip_v6_address) || extractPublicIpAddress(server?.ip_v6)
+  const hasV4 = Boolean(ipv4) || isStringFlagEnabled(server?.ip_v4)
+  const hasV6 = Boolean(ipv6) || isStringFlagEnabled(server?.ip_v6)
+  const primaryIp = ipv4 || ipv6 || ''
+  const stackLabel = `${hasV4 ? 'v4' : ''}${hasV4 && hasV6 ? '+' : ''}${hasV6 ? 'v6' : ''}`
+  return {
+    ipv4,
+    ipv6,
+    hasRealIp: Boolean(primaryIp),
+    primaryIp,
+    hasV4,
+    hasV6,
+    stackLabel
+  }
+}
+
+export async function copyTextToClipboard(text) {
+  const value = String(text ?? '').trim()
+  if (!value) return false
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    if (typeof document === 'undefined') return false
+    const textarea = document.createElement('textarea')
+    textarea.value = value
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    return ok
+  } catch {
+    return false
+  }
 }
 
 export function formatServerPrice(server, lang = 'zh') {

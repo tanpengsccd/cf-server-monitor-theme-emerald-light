@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  computeCarrierWindowSummary,
   extractActiveProbes,
   extractHistoryProbeSeries,
   getLatencyBarClass,
@@ -76,4 +77,59 @@ test('Latency color ladder uses green -> lime -> yellow -> orange and reserves r
   // Timeout ONLY -> rose/red
   assert.match(getLatencyToneClass({ state: 'timeout', value: null }), /rose/)
   assert.match(getLatencyBarClass({ state: 'timeout', value: null }), /rose/)
+})
+
+test('computeCarrierWindowSummary filters 30m / 1h / 2h sub-windows client-side and respects tri-state', () => {
+  const now = 1_700_000_000_000
+  const server = {
+    ping_ct: 20,
+    loss_ct: 0,
+    ping_cu: null,
+    loss_cu: 100,
+    ping_cm: false,
+    loss_cm: false,
+    ping: [
+      { ts: now - 100 * 60_000, ct: 100, cu: null, cm: false }, // 100m ago (only in 2h)
+      { ts: now - 45 * 60_000, ct: 60, cu: null, cm: false },   // 45m ago (in 1h & 2h)
+      { ts: now - 10 * 60_000, ct: 30, cu: null, cm: false }    // 10m ago (in 30m, 1h, 2h)
+    ],
+    loss: [
+      { ts: now - 100 * 60_000, ct: 6, cu: 100, cm: false },
+      { ts: now - 45 * 60_000, ct: 3, cu: 100, cm: false },
+      { ts: now - 10 * 60_000, ct: 0, cu: 100, cm: false }
+    ]
+  }
+
+  const ctNow = computeCarrierWindowSummary(server, 'ct', 'now', now)
+  assert.equal(ctNow.active, true)
+  assert.equal(ctNow.headline.value, 20)
+  assert.equal(ctNow.bars.length, 3)
+
+  const ct30m = computeCarrierWindowSummary(server, 'ct', '30m', now)
+  assert.equal(ct30m.headline.value, 30)
+  assert.equal(ct30m.bars.length, 1)
+  assert.equal(ct30m.loss.value, 0)
+
+  const ct1h = computeCarrierWindowSummary(server, 'ct', '1h', now)
+  assert.equal(ct1h.headline.value, 45) // avg(60, 30)
+  assert.equal(ct1h.bars.length, 2)
+
+  const ct2h = computeCarrierWindowSummary(server, 'ct', '2h', now)
+  assert.ok(Math.abs(ct2h.headline.value - (190 / 3)) < 0.01)
+  assert.equal(ct2h.bars.length, 3)
+
+  // Timeout carrier stays active & timeout
+  const cu30m = computeCarrierWindowSummary(server, 'cu', '30m', now)
+  assert.equal(cu30m.active, true)
+  assert.equal(cu30m.headline.state, 'timeout')
+
+  // Disabled carrier stays inactive (pure blank!)
+  const cm2h = computeCarrierWindowSummary(server, 'cm', '2h', now)
+  assert.equal(cm2h.active, false)
+
+  // Live carrier with all-disabled history does not emit ghost muted bars
+  const cmLiveOnly = computeCarrierWindowSummary({ ...server, ping_cm: 69, loss_cm: 0 }, 'cm', 'now', now)
+  assert.equal(cmLiveOnly.active, true)
+  assert.equal(cmLiveOnly.headline.value, 69)
+  assert.equal(cmLiveOnly.bars.length, 0)
 })

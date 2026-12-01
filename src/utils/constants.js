@@ -16,6 +16,8 @@ export const LATENCY_WINDOW = Object.freeze({
   HOURS: 2
 })
 
+export const LATENCY_TIMEFRAMES = Object.freeze(['now', '30m', '1h', '2h'])
+
 export const PING = Object.freeze({
   EXCELLENT_THRESHOLD: 50,
   GOOD_THRESHOLD: 100,
@@ -36,6 +38,8 @@ export const STORAGE = Object.freeze({
   CLIENT_PINNED_COLS: 'cfsm_emerald_light_pinned_cols',
   CLIENT_HIDDEN_COLS: 'cfsm_emerald_light_hidden_cols',
   CLIENT_COL_WIDTHS: 'cfsm_emerald_light_col_widths',
+  CLIENT_LATENCY_WINDOW: 'cfsm_emerald_light_latency_window',
+  CLIENT_EDIT_OPEN_MODE: 'cfsm_emerald_light_edit_open_mode',
   CLIENT_SORT_KEY: 'cfsm_emerald_light_sort_key',
   CLIENT_SORT_DIR: 'cfsm_emerald_light_sort_dir',
   CLIENT_OFFLINE_LAST: 'cfsm_emerald_light_offline_last',

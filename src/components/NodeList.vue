@@ -1,9 +1,11 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { LATENCY_TIMEFRAMES } from '../utils/constants.js'
 import {
   formatBytes,
   formatBytesCompact,
@@ -20,11 +22,11 @@ import { currentLang, t } from '../utils/i18n.js'
 import { getLatencyToneClass, normalizeProbeValue } from '../utils/latencyTriState.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
-import { computeExpireSummary, formatServerPrice, isStringFlagEnabled, parseTags } from '../utils/server.js'
+import { computeExpireSummary, copyTextToClipboard, formatServerPrice, getServerIpInfo, parseTags } from '../utils/server.js'
 import { clampColumnWidth, getColumnLabel, getColumnPurpose, resolveTableLayout } from '../utils/tableColumns.js'
 import { formatDateTime, formatShortDate, formatUptime } from '../utils/time.js'
 import { computeTrafficForecast, formatDaysLeft, formatTrafficInlineSummary } from '../utils/trafficForecast.js'
-import ThreeNetSparkline from './ThreeNetSparkline.vue'
+import CarrierSparklineCell from './CarrierSparklineCell.vue'
 import TrafficTooltipContent from './TrafficTooltipContent.vue'
 import HoverTooltip from './ui/HoverTooltip.vue'
 import ProgressBar from './ui/ProgressBar.vue'
@@ -39,19 +41,50 @@ const props = defineProps({
   pinnedColumns: { type: Array, default: () => [] },
   hiddenColumns: { type: Array, default: () => [] },
   columnWidths: { type: Object, default: () => ({}) },
+  latencyWindow: { type: String, default: 'now' },
+  editOpenMode: { type: String, default: 'newTab' },
   sortKey: { type: String, default: 'default' },
   sortDir: { type: Number, default: 1 },
   nowTick: { type: Number, default: () => Date.now() }
 })
 
-const emit = defineEmits(['select-node', 'open-ping', 'sort', 'toggle-pin', 'resize-column', 'reset-column-width', 'layout-meta'])
+const emit = defineEmits([
+  'select-node',
+  'open-ping',
+  'sort',
+  'toggle-pin',
+  'resize-column',
+  'reset-column-width',
+  'change-latency-window',
+  'toggle-edit-open-mode',
+  'layout-meta'
+])
 
 const { perf } = usePerformanceSettings()
+const { openEditUrl } = useClientPreferences()
 const scrollContainerRef = ref(null)
 const containerWidth = ref(1440)
 const resizingKey = ref('')
+const copiedKey = ref('')
+let copyResetTimer = null
 let resizeObserver = null
 let activeDragCleanup = null
+
+const latencyWindowOptions = computed(() => [
+  { key: 'now', label: t('latencyWindowNow') },
+  { key: '30m', label: t('latencyWindow30m') },
+  { key: '1h', label: t('latencyWindow1h') },
+  { key: '2h', label: t('latencyWindow2h') }
+])
+
+const handleCopyIp = async (rowKey, ip) => {
+  if (!ip) return
+  const ok = await copyTextToClipboard(ip)
+  if (!ok) return
+  copiedKey.value = rowKey
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyResetTimer = setTimeout(() => { copiedKey.value = '' }, 1600)
+}
 
 const stopColumnResize = () => {
   if (activeDragCleanup) {
@@ -133,6 +166,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopColumnResize()
+  if (copyResetTimer) clearTimeout(copyResetTimer)
   if (resizeObserver) resizeObserver.disconnect()
   else if (typeof window !== 'undefined') window.removeEventListener('resize', measureContainer)
 })
@@ -270,9 +304,7 @@ const rowViewModels = computed(() => {
     const forecast = computeTrafficForecast(server, now)
     const trafficInline = formatTrafficInlineSummary(forecast, lang)
     const flagCode = getFlagRegionCode(server.region)
-    const hasV4 = isStringFlagEnabled(server.ip_v4)
-    const hasV6 = isStringFlagEnabled(server.ip_v6)
-    const ipLabel = `${hasV4 ? 'v4' : ''}${hasV4 && hasV6 ? '+' : ''}${hasV6 ? 'v6' : ''}`
+    const ipInfo = getServerIpInfo(server)
     const uptimeText = server.boot_time ? formatUptime(server.boot_time, lang, now) : ''
     const joinTs = server.created_timestamp || server.timestamp
     const joinDateText = joinTs ? formatShortDate(joinTs) : ''
@@ -320,9 +352,7 @@ const rowViewModels = computed(() => {
       osUrl: getBackendStaticAssetUrl(getOSIconPath(server.os), server.apiIndex || 0),
       osName: getOSDisplayName(server.os),
       regionName: getRegionDisplayName(server.region, lang),
-      hasV4,
-      hasV6,
-      ipLabel,
+      ipInfo,
       uptimeText: uptimeText === '--' ? '' : uptimeText,
       joinTs,
       joinDateText: joinDateText === '--' ? '' : joinDateText,
@@ -356,7 +386,7 @@ const handleHeaderSort = (col) => {
 
 const openEdit = (vm) => {
   if (!vm.editUrl) return
-  window.location.assign(vm.editUrl)
+  openEditUrl(vm.editUrl)
 }
 </script>
 
@@ -391,7 +421,13 @@ const openEdit = (vm) => {
             :key="col.key"
             class="group/th relative flex h-9 items-center gap-1 whitespace-nowrap"
             :class="[
-              ['os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-between px-2',
+              col.key === 'os'
+                ? 'justify-center px-1'
+                : col.key === 'actions'
+                  ? 'justify-between px-1.5'
+                  : col.carrierKey
+                    ? 'justify-between px-1.5'
+                    : 'justify-between px-2',
               columnDividerClass(col, colIdx, layout.columns.length),
               stickyHeaderClass(col)
             ]"
@@ -420,9 +456,70 @@ const openEdit = (vm) => {
               </template>
             </HoverTooltip>
 
-            <!-- Inline Pin/Unpin button in Detail Mode -->
+            <!-- Unified Timeframe Selector on 3-Net Carrier Headers (Now / 30m / 1h / 2h, zero extra API calls) -->
+            <div v-if="col.carrierKey" class="flex shrink-0 items-center gap-0.5">
+              <select
+                :value="latencyWindow"
+                :data-latency-window-select="col.carrierKey"
+                :title="t('latencyWindowTip')"
+                :aria-label="`${getColumnLabel(col, sysConfig, t)} ${t('latencyWindowTip')}`"
+                class="h-5 cursor-pointer rounded border border-border/60 bg-background/70 px-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-emerald-500/50 hover:text-foreground focus:border-emerald-500 focus:outline-none"
+                @click.stop
+                @change="e => { if (LATENCY_TIMEFRAMES.includes(e.target.value)) emit('change-latency-window', e.target.value) }"
+              >
+                <option
+                  v-for="opt in latencyWindowOptions"
+                  :key="opt.key"
+                  :value="opt.key"
+                  class="bg-popover text-popover-foreground"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+              <button
+                v-if="detailMode && col.pinnable"
+                type="button"
+                class="inline-flex size-4 shrink-0 items-center justify-center rounded transition-colors"
+                :class="col.isPinnedPref
+                  ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
+                  : 'text-muted-foreground/45 hover:bg-muted hover:text-foreground'"
+                :title="t('colPinTip')"
+                :aria-label="`${t('colPinTip')} ${getColumnLabel(col, sysConfig, t)}`"
+                @click.stop="emit('toggle-pin', col.key)"
+              >
+                <Icon :icon="col.isPinnedPref ? 'tabler:pin-filled' : 'tabler:pin'" width="11" height="11" />
+              </button>
+            </div>
+
+            <!-- Action Column Header: Dual-State Same-Tab / New-Tab Toggle (Mobile=Same, Desktop=NewTab by default) -->
+            <HoverTooltip v-else-if="col.key === 'actions'" placement="top" max-width="260px">
+              <button
+                type="button"
+                data-edit-mode-toggle="true"
+                class="inline-flex size-5 shrink-0 items-center justify-center rounded border transition-colors"
+                :class="editOpenMode === 'newTab'
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'border-border/70 bg-background/60 text-muted-foreground hover:text-foreground'"
+                :aria-label="editOpenMode === 'newTab' ? t('editModeNewTab') : t('editModeSameTab')"
+                @click.stop="emit('toggle-edit-open-mode')"
+              >
+                <Icon :icon="editOpenMode === 'newTab' ? 'tabler:external-link' : 'tabler:corner-down-right'" width="12" height="12" />
+              </button>
+              <template #content>
+                <div class="w-56 space-y-1 text-[11px] leading-relaxed">
+                  <div class="font-semibold text-foreground">
+                    {{ editOpenMode === 'newTab' ? t('editModeNewTab') : t('editModeSameTab') }}
+                  </div>
+                  <p class="text-muted-foreground">
+                    {{ editOpenMode === 'newTab' ? t('editModeSwitchToSameTab') : t('editModeSwitchToNewTab') }}
+                  </p>
+                </div>
+              </template>
+            </HoverTooltip>
+
+            <!-- Inline Pin/Unpin button in Detail Mode for other pinnable columns -->
             <button
-              v-if="detailMode && col.pinnable"
+              v-else-if="detailMode && col.pinnable"
               type="button"
               class="inline-flex size-5 shrink-0 items-center justify-center rounded transition-colors"
               :class="col.isPinnedPref
@@ -478,7 +575,11 @@ const openEdit = (vm) => {
             :key="col.key"
             class="flex min-w-0 items-center"
             :class="[
-              ['os', 'actions'].includes(col.key) ? 'justify-center px-1' : 'justify-start px-2',
+              ['os', 'actions'].includes(col.key)
+                ? 'justify-center px-1'
+                : col.carrierKey
+                  ? 'justify-start px-1.5'
+                  : 'justify-start px-2',
               columnDividerClass(col, colIdx, layout.columns.length),
               stickyCellClass(col, vm.online)
             ]"
@@ -489,34 +590,51 @@ const openEdit = (vm) => {
               <img :src="vm.osUrl" :alt="vm.osName" class="size-4 shrink-0" loading="lazy">
             </template>
 
-            <!-- 3. NODE NAME (+ Line 2 Group/Region in Multi-line Detail) -->
+            <!-- 2. NODE NAME (+ Hover Full Name/Region/Real IP, Line 2 Group/Region in Multi-line Detail) -->
             <template v-else-if="col.key === 'name'">
-              <div class="flex min-w-0 w-full flex-col justify-center">
-                <div class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-                  <img
-                    v-if="vm.flagUrl"
-                    :src="vm.flagUrl"
-                    :alt="vm.regionName"
-                    class="size-4 shrink-0 rounded-[2px] object-cover"
-                    loading="lazy"
+              <HoverTooltip placement="top" max-width="320px" class="w-full min-w-0">
+                <div class="flex min-w-0 w-full flex-col justify-center">
+                  <div class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                    <img
+                      v-if="vm.flagUrl"
+                      :src="vm.flagUrl"
+                      :alt="vm.regionName"
+                      class="size-4 shrink-0 rounded-[2px] object-cover"
+                      loading="lazy"
+                    >
+                    <span class="truncate font-semibold text-foreground">{{ vm.server.name }}</span>
+                    <span
+                      v-if="!vm.online"
+                      class="shrink-0 rounded bg-rose-500/15 px-1 py-0.5 text-[10px] font-medium text-rose-500"
+                    >
+                      {{ t('offline') }}
+                    </span>
+                  </div>
+                  <div
+                    v-if="isMultiLine"
+                    class="mt-0.5 truncate text-[10px] text-muted-foreground"
                   >
-                  <span class="truncate font-semibold text-foreground">{{ vm.server.name }}</span>
-                  <span
-                    v-if="!vm.online"
-                    class="shrink-0 rounded bg-rose-500/15 px-1 py-0.5 text-[10px] font-medium text-rose-500"
-                  >
-                    {{ t('offline') }}
-                  </span>
+                    <template v-if="vm.server.server_group || vm.regionName">
+                      {{ [vm.server.server_group, vm.regionName].filter(Boolean).join(' · ') }}
+                    </template>
+                  </div>
                 </div>
-                <div
-                  v-if="isMultiLine"
-                  class="mt-0.5 truncate text-[10px] text-muted-foreground"
-                >
-                  <template v-if="vm.server.server_group || vm.regionName">
-                    {{ [vm.server.server_group, vm.regionName].filter(Boolean).join(' · ') }}
-                  </template>
-                </div>
-              </div>
+                <template #content>
+                  <div class="w-64 space-y-1 text-[11px] tabular-nums">
+                    <div class="break-all font-semibold text-foreground">{{ vm.server.name }}</div>
+                    <div v-if="vm.server.server_group || vm.regionName" class="text-muted-foreground">
+                      {{ [vm.server.server_group, vm.regionName, vm.osName].filter(Boolean).join(' · ') }}
+                    </div>
+                    <div v-if="vm.ipInfo.hasRealIp" class="space-y-0.5 border-t border-border/60 pt-1 font-mono text-[10.5px]">
+                      <div v-if="vm.ipInfo.ipv4">IPv4: {{ vm.ipInfo.ipv4 }}</div>
+                      <div v-if="vm.ipInfo.ipv6" class="break-all">IPv6: {{ vm.ipInfo.ipv6 }}</div>
+                    </div>
+                    <div v-else-if="vm.ipInfo.stackLabel" class="border-t border-border/60 pt-1 text-muted-foreground">
+                      IP: {{ vm.ipInfo.stackLabel }}
+                    </div>
+                  </div>
+                </template>
+              </HoverTooltip>
             </template>
 
             <!-- 4. CPU (+ Line 2 Load 1/5/15 in Multi-line Detail) -->
@@ -544,25 +662,36 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- 5. MEMORY (+ Line 2 Used/Total in Multi-line Detail) -->
+            <!-- 5. MEMORY + SWAP (2px Swap mini bar under RAM bar; Multi-line shows RAM & Swap used/total) -->
             <template v-else-if="col.key === 'memory'">
               <HoverTooltip placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.ramPct.toFixed(0) }}%</span>
-                    <ProgressBar :percentage="vm.ramPct" :tone="getUsageTone(vm.ramPct)" :height="4" />
+                    <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                      <ProgressBar :percentage="vm.ramPct" :tone="getUsageTone(vm.ramPct)" :height="4" />
+                      <ProgressBar
+                        v-if="vm.swapTotal > 0"
+                        data-swap-minibar="true"
+                        :percentage="vm.swapPct"
+                        :tone="vm.swapPct >= 80 ? getUsageTone(vm.swapPct) : 'info'"
+                        :height="2"
+                      />
+                    </div>
                   </div>
                   <div v-if="isMultiLine" class="mt-0.5 truncate text-right text-[10px] text-muted-foreground tabular-nums">
-                    {{ formatMbCompact(vm.ramUsed) }} / {{ formatMbCompact(vm.ramTotal) }}
+                    {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0"> · S {{ formatMbCompact(vm.swapUsed) }}/{{ formatMbCompact(vm.swapTotal) }}</template>
                   </div>
                 </div>
                 <template #content>
-                  <div class="w-56 space-y-1 text-[11px] tabular-nums">
+                  <div class="w-60 space-y-1 text-[11px] tabular-nums">
                     <div class="font-semibold text-foreground">{{ t('colMemory') }}: {{ vm.ramPct.toFixed(1) }}%</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">
-                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }}</div>
-                      <div v-if="vm.swapTotal > 0" class="text-muted-foreground">Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }}</div>
+                    <div class="space-y-0.5 border-t border-border/60 pt-1">
+                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct.toFixed(1) }}%)</div>
+                      <div v-if="vm.swapTotal > 0" class="text-sky-600 dark:text-sky-400">
+                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct.toFixed(1) }}%)
+                      </div>
                     </div>
                   </div>
                 </template>
@@ -654,12 +783,15 @@ const openEdit = (vm) => {
               </div>
             </template>
 
-            <!-- 9. LATENCY SPARKLINE -->
-            <template v-else-if="col.key === 'latency'">
-              <ThreeNetSparkline
+            <!-- 9. INDEPENDENT 3-NET CARRIER COLUMNS (CT / CU / CM) -->
+            <template v-else-if="col.carrierKey">
+              <CarrierSparklineCell
                 :server="vm.server"
-                :sys-config="sysConfig"
-                compact
+                :carrier-key="col.carrierKey"
+                :carrier-label="getColumnLabel(col, sysConfig, t)"
+                :carrier-color="col.probeDef?.color"
+                :latency-window="latencyWindow"
+                :now-tick="nowTick"
                 @open-ping="emit('open-ping', $event)"
               />
             </template>
@@ -707,33 +839,22 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- RAM Used / Total (Single-line Detail) -->
+            <!-- RAM & Swap Used / Total (Single-line Detail) -->
             <template v-else-if="col.key === 'ramDetail'">
               <HoverTooltip v-if="vm.ramTotal > 0" placement="top">
                 <span class="truncate text-[11px] text-muted-foreground">
-                  {{ formatMbCompact(vm.ramUsed) }} / {{ formatMbCompact(vm.ramTotal) }}
+                  {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0"> · S {{ formatMbCompact(vm.swapUsed) }}</template>
                 </span>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colRamDetail') }}</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">{{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct.toFixed(1) }}%)</div>
-                  </div>
-                </template>
-              </HoverTooltip>
-            </template>
-
-            <!-- Swap (Blank if no Swap configured) -->
-            <template v-else-if="col.key === 'swap'">
-              <HoverTooltip v-if="vm.swapTotal > 0 || vm.swapUsed > 0" placement="top">
-                <span class="truncate text-[11px]" :class="vm.swapPct >= 80 ? 'text-amber-500' : 'text-muted-foreground'">
-                  {{ formatMbCompact(vm.swapUsed) }} / {{ formatMbCompact(vm.swapTotal) }}
-                </span>
-                <template #content>
-                  <div class="w-56 space-y-1 text-[11px]">
-                    <div class="font-semibold">Swap</div>
-                    <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">{{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct.toFixed(1) }}%)</div>
+                    <div class="space-y-0.5 border-t border-border/60 pt-1">
+                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct.toFixed(1) }}%)</div>
+                      <div v-if="vm.swapTotal > 0" class="text-sky-600 dark:text-sky-400">
+                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct.toFixed(1) }}%)
+                      </div>
+                    </div>
                   </div>
                 </template>
               </HoverTooltip>
@@ -874,18 +995,51 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- IPv4 / IPv6 Stack (Pure blank if neither available) -->
+            <!-- IP Address (Real IP with click-to-copy when returned by backend, falls back to v4/v6 reachability) -->
             <template v-else-if="col.key === 'ipStack'">
-              <HoverTooltip v-if="vm.ipLabel" placement="top">
-                <span class="rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  {{ vm.ipLabel }}
+              <HoverTooltip v-if="vm.ipInfo.hasRealIp || vm.ipInfo.stackLabel" placement="top" max-width="320px" class="w-full min-w-0">
+                <button
+                  v-if="vm.ipInfo.hasRealIp"
+                  type="button"
+                  data-ip-copy-cell="true"
+                  class="flex w-full min-w-0 items-center justify-between gap-1 rounded px-1 py-0.5 text-left font-mono text-[10.5px] text-foreground/90 transition-colors hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  :title="t('copyIp')"
+                  @click.stop="handleCopyIp(vm.key, vm.ipInfo.primaryIp)"
+                >
+                  <span class="truncate">{{ vm.ipInfo.primaryIp }}</span>
+                  <span class="flex shrink-0 items-center gap-0.5">
+                    <span
+                      v-if="vm.ipInfo.ipv4 && vm.ipInfo.ipv6"
+                      class="rounded bg-muted px-1 text-[9px] font-sans text-muted-foreground"
+                    >+v6</span>
+                    <Icon
+                      :icon="copiedKey === vm.key ? 'tabler:check' : 'tabler:copy'"
+                      width="11"
+                      height="11"
+                      :class="copiedKey === vm.key ? 'text-emerald-500' : 'opacity-50'"
+                    />
+                  </span>
+                </button>
+                <span
+                  v-else
+                  class="rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  {{ vm.ipInfo.stackLabel }}
                 </span>
                 <template #content>
-                  <div class="w-56 space-y-1 text-[11px]">
-                    <div class="font-semibold">{{ t('colIpStack') }}</div>
+                  <div class="w-64 space-y-1 text-[11px]">
+                    <div class="flex items-center justify-between font-semibold">
+                      <span>{{ t('colIpAddress') }}</span>
+                      <span v-if="copiedKey === vm.key" class="text-[10px] text-emerald-500">{{ t('copied') }}</span>
+                    </div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">
-                      IPv4: {{ vm.hasV4 ? '✓' : '✗' }} · IPv6: {{ vm.hasV6 ? '✓' : '✗' }}
+                    <div v-if="vm.ipInfo.hasRealIp" class="space-y-0.5 border-t border-border/60 pt-1 font-mono text-[10.5px]">
+                      <div v-if="vm.ipInfo.ipv4">IPv4: {{ vm.ipInfo.ipv4 }}</div>
+                      <div v-if="vm.ipInfo.ipv6" class="break-all">IPv6: {{ vm.ipInfo.ipv6 }}</div>
+                      <div class="pt-0.5 font-sans text-[10px] text-muted-foreground">{{ t('copyIp') }}</div>
+                    </div>
+                    <div v-else class="border-t border-border/60 pt-1">
+                      IPv4: {{ vm.ipInfo.hasV4 ? '✓' : '✗' }} · IPv6: {{ vm.ipInfo.hasV6 ? '✓' : '✗' }}
                     </div>
                   </div>
                 </template>

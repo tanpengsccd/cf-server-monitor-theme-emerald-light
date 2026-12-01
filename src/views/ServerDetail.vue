@@ -4,6 +4,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import ServerDetailContent from '../components/ServerDetailContent.vue'
+import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
 import { createLiveSocket, fetchServerDetail, isServerOnline } from '../utils/api.js'
@@ -15,6 +16,7 @@ const route = useRoute()
 const router = useRouter()
 const appState = inject('appState')
 const { perf } = usePerformanceSettings()
+const { openEditUrl } = useClientPreferences()
 
 const server = ref(null)
 const loading = ref(true)
@@ -183,14 +185,15 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <a
+      <button
         v-if="editUrl"
-        :href="editUrl"
+        type="button"
         class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+        @click="openEditUrl(editUrl)"
       >
         <Icon icon="tabler:edit" width="14" height="14" />
         <span>{{ t('editNode') }}</span>
-      </a>
+      </button>
     </div>
 
     <div v-if="loading" class="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground">

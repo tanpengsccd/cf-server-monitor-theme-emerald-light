@@ -36,21 +36,21 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'name',
     group: 'anchor',
     labelKey: 'colNode',
-    widthPx: 176,
-    multiWidthPx: 174,
+    widthPx: 172,
+    multiWidthPx: 172,
     sortable: true,
     sortKey: 'name',
     pinnable: false,
     hideable: false,
-    purposeZh: '节点名称与所在地区旗帜；点击整行打开节点详情弹窗。',
-    purposeEn: 'Node name and region flag; click row to open full detail modal.'
+    purposeZh: '节点名称与所在地区旗帜；悬停查看地区与 IP（如可用），点击整行打开节点详情弹窗。',
+    purposeEn: 'Node name and region flag; hover for region & IP (if available), click row for detail modal.'
   },
   {
     key: 'cpu',
     group: 'compact',
     labelKey: 'colCpu',
-    widthPx: 84,
-    multiWidthPx: 102,
+    widthPx: 80,
+    multiWidthPx: 100,
     sortable: true,
     sortKey: 'cpu',
     pinnable: true,
@@ -63,20 +63,20 @@ export const TABLE_COLUMNS = Object.freeze([
     group: 'compact',
     labelKey: 'colMemory',
     widthPx: 84,
-    multiWidthPx: 100,
+    multiWidthPx: 122,
     sortable: true,
     sortKey: 'memory',
     pinnable: true,
     hideable: false,
-    purposeZh: '物理内存 (RAM) 占用比例；多行详情模式下同步展示已用/总容量。',
-    purposeEn: 'Physical RAM usage %; multi-line detail mode also shows used/total memory.'
+    purposeZh: '物理内存 (RAM) 与 Swap 占用：配置 Swap 时在进度条下方显示 2px 副条；多行模式第 2 行同步展示 RAM 与 Swap 精确用量。',
+    purposeEn: 'Physical RAM & Swap usage: shows a 2px Swap mini bar underneath when Swap exists; multi-line mode displays RAM & Swap details.'
   },
   {
     key: 'disk',
     group: 'compact',
     labelKey: 'colDisk',
-    widthPx: 84,
-    multiWidthPx: 100,
+    widthPx: 80,
+    multiWidthPx: 98,
     sortable: true,
     sortKey: 'disk',
     pinnable: true,
@@ -88,8 +88,8 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'traffic',
     group: 'compact',
     labelKey: 'colTraffic',
-    widthPx: 294,
-    multiWidthPx: 294,
+    widthPx: 284,
+    multiWidthPx: 284,
     minWidthPx: 220,
     sortable: true,
     sortKey: 'trafficUsed',
@@ -103,27 +103,30 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'rate',
     group: 'compact',
     labelKey: 'colRate',
-    widthPx: 150,
-    multiWidthPx: 154,
+    widthPx: 142,
+    multiWidthPx: 148,
     minWidthPx: 120,
     pinnable: true,
     hideable: true,
     purposeZh: '网卡当前即时上行 (↑) 与下行 (↓) 传输速率；多行详情模式下同步展示开机累计流量。',
     purposeEn: 'Live interface upload (↑) and download (↓) speed; multi-line mode also shows cumulative boot traffic.'
   },
-  {
-    key: 'latency',
+  // 3-net independent carrier columns (CT / CU / CM) with unified timeframe selector (now / 30m / 1h / 2h)
+  ...PROBE_DEFS.slice(0, 3).map(def => ({
+    key: `latency_${def.key}`,
+    carrierKey: def.key,
+    probeDef: def,
     group: 'compact',
-    labelKey: 'colLatency',
-    widthPx: 132,
-    multiWidthPx: 134,
-    minWidthPx: 112,
+    labelKey: null,
+    widthPx: 106,
+    multiWidthPx: 108,
+    minWidthPx: 88,
     pinnable: true,
     hideable: true,
     requiresLatencyConfig: true,
-    purposeZh: '最近 2 小时三网探测延迟趋势小图与当前均值；仅超时标红，点击弹出三网延迟/丢包详情图表。',
-    purposeEn: '2-hour 3-network latency sparkline and average; only timeout is red, click to open latency modal.'
-  },
+    purposeZh: '该运营商独立探测延迟趋势小图与所选时间段（实时 / 30m / 1h / 2h）统计均值；仅超时标红，点击弹出三网延迟/丢包详情图。',
+    purposeEn: 'Per-carrier latency sparkline and timeframe average (Now / 30m / 1h / 2h); red for timeout only, click to open latency modal.'
+  })),
 
   // ==================== EXTENDED DETAIL COLUMNS ====================
   {
@@ -153,22 +156,12 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'ramDetail',
     group: 'extended',
     labelKey: 'colRamDetail',
-    widthPx: 112,
+    widthPx: 134,
     pinnable: true,
     hideable: true,
     singleOnly: true,
-    purposeZh: '物理内存已用容量与总容量（精确字节折算），便于直观评估剩余内存余量。',
-    purposeEn: 'Exact physical RAM used vs total capacity.'
-  },
-  {
-    key: 'swap',
-    group: 'extended',
-    labelKey: 'colSwap',
-    widthPx: 104,
-    pinnable: true,
-    hideable: true,
-    purposeZh: '虚拟交换空间 (Swap) 已用/总量；未配置 Swap 时留空占位，高占用常提示物理内存偏紧。',
-    purposeEn: 'Swap space used vs total; left blank when unconfigured.'
+    purposeZh: '物理内存与 Swap 的精确已用/总容量，便于直观评估内存余量。',
+    purposeEn: 'Exact physical RAM and Swap used vs total capacity.'
   },
   {
     key: 'diskDetail',
@@ -261,12 +254,12 @@ export const TABLE_COLUMNS = Object.freeze([
   {
     key: 'ipStack',
     group: 'extended',
-    labelKey: 'colIpStack',
-    widthPx: 74,
+    labelKey: 'colIpAddress',
+    widthPx: 168,
     pinnable: true,
     hideable: true,
-    purposeZh: '探针上报的公网 IPv4 / IPv6 协议栈连通性（公开接口仅返回可达状态，不暴露真实 IP）。',
-    purposeEn: 'Public IPv4 / IPv6 reachability reported by the agent.'
+    purposeZh: '节点公网 IPv4 / IPv6 地址（后端返回真实 IP 时直接显示并支持点击复制；公开脱敏模式下显示 v4/v6 可达性）。',
+    purposeEn: 'Public IPv4 / IPv6 address (displays & copies real IP when returned by backend, falls back to v4/v6 reachability).'
   },
   {
     key: 'uptime',
@@ -312,19 +305,19 @@ export const TABLE_COLUMNS = Object.freeze([
     purposeEn: 'Instance pricing, billing cycle, and remaining days until expiration.'
   },
 
-  // Fixed carrier probe columns (always fixed slot; false -> pure blank, null -> Timeout, 0 -> valid!)
-  ...PROBE_DEFS.slice(0, 4).map(def => ({
-    key: `probe_${def.key}`,
-    probeKey: def.key,
-    probeDef: def,
+  // 4th carrier (BGP) remains in Detail mode (CT/CU/CM are already dedicated compact columns)
+  {
+    key: `probe_${PROBE_DEFS[3].key}`,
+    probeKey: PROBE_DEFS[3].key,
+    probeDef: PROBE_DEFS[3],
     group: 'extended',
     labelKey: null,
     widthPx: 102,
     pinnable: true,
     hideable: true,
-    purposeZh: '该节点到对应运营商线路的实时往返延迟 (RTT) 与丢包率；未配置留空，超时标红显示“超时”。',
-    purposeEn: 'Measured RTT latency and packet loss to this carrier; blank if disabled, Timeout if failed.'
-  })),
+    purposeZh: '该节点到对应线路（BGP）的实时往返延迟 (RTT) 与丢包率；未配置留空，仅超时标红显示“超时”。',
+    purposeEn: 'Measured RTT latency and packet loss to BGP; blank if disabled, red for Timeout only.'
+  },
 
   // Optional custom probe nodes 1..4 (each column appears only if >=1 node reports it)
   ...PROBE_DEFS.slice(4).map(def => ({
@@ -358,13 +351,13 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'actions',
     group: 'action',
     labelKey: 'colActions',
-    widthPx: 50,
+    widthPx: 62,
     pinnable: false,
     hideable: false,
     stickyRight: true,
     requiresLogin: true,
-    purposeZh: '已登录管理员快捷跳转后台并直接打开该节点的编辑弹窗（固定在表格右侧）。',
-    purposeEn: 'Logged-in shortcut to open this server in /admin edit modal (pinned on right).'
+    purposeZh: '已登录管理员快捷编辑节点（固定在右侧）；表头按钮可切换当前页跳转 / 新标签页打开。',
+    purposeEn: 'Logged-in edit shortcut (pinned right); header toggle switches between same-tab and new-tab opening.'
   }
 ])
 
