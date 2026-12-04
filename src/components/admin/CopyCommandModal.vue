@@ -5,6 +5,13 @@ import { copyTextToClipboard, GH_PROXY_OPTIONS } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { currentLang, t } from '../../utils/i18n.js'
 import { buildCustomInstallCommand } from '../../utils/installCommand.js'
+import SegmentedControl from './SegmentedControl.vue'
+
+const TARGET_OS_OPTIONS = [
+  { value: 'linux', label: 'Linux / macOS' },
+  { value: 'windows', label: 'Windows (PS)' },
+  { value: 'docker', label: 'Docker' }
+]
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -32,6 +39,18 @@ watch(() => props.open, (isOpen) => {
   instance.value = ''
   copied.value = false
 })
+
+const installModeOptions = computed(() => [
+  { value: 'current-user', label: t('installModeCurrent') },
+  { value: 'cfsm-user', label: t('installModeCfsm') }
+])
+
+const ghProxyOptions = computed(() => GH_PROXY_OPTIONS.map((o) => ({
+  value: o.value,
+  label: o.value
+    ? o.value.replace(/^https?:\/\//, '').replace(/\/$/, '')
+    : (currentLang.value === 'zh' ? o.labelZh : o.labelEn)
+})))
 
 const installCommand = computed(() => {
   if (!props.server) return ''
@@ -73,31 +92,26 @@ const copyCmd = async () => {
         </div>
 
         <div class="space-y-4 px-5 py-4 text-xs">
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div>
-              <label class="mb-1 block font-medium text-foreground">{{ t('targetOsLabel') }}</label>
-              <select v-model="targetOs" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground">
-                <option value="linux">Linux / macOS</option>
-                <option value="windows">Windows (PS)</option>
-                <option value="docker">Docker</option>
-              </select>
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('targetOsLabel') }}</label>
+                <SegmentedControl v-model="targetOs" :options="TARGET_OS_OPTIONS" size="sm" />
+              </div>
+              <div v-if="targetOs === 'linux'">
+                <label class="mb-1 block font-medium text-foreground">{{ t('installModeLabel') }}</label>
+                <SegmentedControl v-model="installMode" :options="installModeOptions" size="sm" />
+              </div>
             </div>
-            <div v-if="targetOs === 'linux'">
-              <label class="mb-1 block font-medium text-foreground">{{ t('installModeLabel') }}</label>
-              <select v-model="installMode" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground">
-                <option value="current-user">{{ t('installModeCurrent') }}</option>
-                <option value="cfsm-user">{{ t('installModeCfsm') }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="mb-1 block font-medium text-foreground">{{ t('ghProxyLabel') }}</label>
-              <select v-model="ghProxy" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground">
-                <option v-for="o in GH_PROXY_OPTIONS" :key="o.value" :value="o.value">{{ currentLang === 'zh' ? o.labelZh : o.labelEn }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="mb-1 block font-medium text-foreground">{{ t('agentVersionLabel') }}</label>
-              <input v-model.trim="version" type="text" placeholder="latest" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('ghProxyLabel') }}</label>
+                <SegmentedControl v-model="ghProxy" :options="ghProxyOptions" size="sm" />
+              </div>
+              <div class="w-36">
+                <label class="mb-1 block font-medium text-foreground">{{ t('agentVersionLabel') }}</label>
+                <input v-model.trim="version" type="text" placeholder="latest" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              </div>
             </div>
           </div>
 

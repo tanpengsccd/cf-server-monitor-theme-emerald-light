@@ -58,6 +58,80 @@ export const GH_PROXY_OPTIONS = [
   { value: 'https://gh-proxy.com/', labelZh: 'https://gh-proxy.com/', labelEn: 'https://gh-proxy.com/' }
 ]
 
+export const DDNS_TTL_OPTIONS = [
+  { value: 1, label: 'Auto' },
+  { value: 60, label: '1m' },
+  { value: 300, label: '5m' },
+  { value: 600, label: '10m' },
+  { value: 3600, label: '1h' }
+]
+
+export const isValidFqdn = (raw) => {
+  const cleaned = String(raw || '').trim().toLowerCase().replace(/\.$/, '')
+  if (!cleaned || cleaned.length > 253 || !cleaned.includes('.')) return false
+  const labels = cleaned.split('.')
+  return labels.every(l => l && l.length <= 63 && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))
+}
+
+export const parseDdnsDomains = (raw) => {
+  if (Array.isArray(raw)) {
+    const out = []
+    const seen = new Set()
+    for (const item of raw) {
+      for (const d of parseDdnsDomains(item)) {
+        if (!seen.has(d)) {
+          seen.add(d)
+          out.push(d)
+        }
+      }
+    }
+    return out
+  }
+  const text = String(raw || '').trim()
+  if (!text) return []
+  const out = []
+  const seen = new Set()
+  for (const part of text.split(/[,;\n\r\t ]+/)) {
+    const clean = part.trim().toLowerCase().replace(/\.$/, '')
+    if (clean && !seen.has(clean)) {
+      seen.add(clean)
+      out.push(clean)
+    }
+  }
+  return out
+}
+
+export const ddnsRecordTypesToFlags = (recordTypes) => {
+  const s = String(recordTypes || 'both').trim().toUpperCase()
+  if (s === 'A') return { a: true, aaaa: false }
+  if (s === 'AAAA') return { a: false, aaaa: true }
+  return { a: true, aaaa: true }
+}
+
+export const ddnsFlagsToRecordTypes = ({ a = true, aaaa = true } = {}) => {
+  if (a && aaaa) return 'both'
+  if (a) return 'A'
+  if (aaaa) return 'AAAA'
+  return ''
+}
+
+export const buildCloudflareTokenTemplateUrl = ({ accountId = '', name = 'CFSM' } = {}) => {
+  const permissions = [
+    { key: 'zone', type: 'read' },
+    { key: 'dns', type: 'edit' },
+    { key: 'account_analytics', type: 'read' }
+  ]
+  const cleanAcct = String(accountId || '').trim()
+  const acctParam = /^[a-f0-9]{32}$/i.test(cleanAcct) ? cleanAcct : '*'
+  const params = new URLSearchParams({
+    permissionGroupKeys: JSON.stringify(permissions),
+    accountId: acctParam,
+    zoneId: 'all',
+    name: String(name || 'CFSM')
+  })
+  return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`
+}
+
 export const copyTextToClipboard = async (text) => {
   const str = String(text ?? '')
   if (!str) return false

@@ -644,7 +644,7 @@ const handleToggleDdns = async (server) => {
   const nextCfg = {
     enabled: nextEnabled,
     domain: server.ddns.domain,
-    record_types: server.ddns.record_types || 'A',
+    record_types: server.ddns.record_types || 'both',
     proxied: Boolean(server.ddns.proxied),
     ttl: Number(server.ddns.ttl) || 1,
     zone_id: server.ddns.zone_id || ''

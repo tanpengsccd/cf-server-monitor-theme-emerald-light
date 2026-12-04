@@ -17,8 +17,9 @@ import { registerTurnstileChallengeHandler } from './utils/http.js'
 import { applyDefaultLanguage, t } from './utils/i18n.js'
 import { isTruthyConfig } from './utils/turnstile.js'
 
-// Lazy-loaded Admin Sidebar (zero JS downloaded for unauthenticated visitors!)
+// Lazy-loaded Admin Sidebar & Cmd+K Palette (zero JS downloaded for unauthenticated visitors!)
 const AdminSidebar = defineAsyncComponent(() => import('./components/admin/AdminSidebar.vue'))
+const SettingsCommandPalette = defineAsyncComponent(() => import('./components/admin/SettingsCommandPalette.vue'))
 
 useTheme()
 
@@ -185,12 +186,13 @@ const showAdminChrome = computed(() => showApp.value && isLoggedIn.value && !vis
   <div class="relative flex min-h-screen flex-col">
     <div class="emerald-ambient pointer-events-none fixed inset-x-0 top-0 -z-10 h-80" />
 
-    <!-- Lazy-Mounted Gen-2 Collapsible Left Sidebar (60px rail <-> 240px expanded) -->
+    <!-- Lazy-Mounted Gen-2 Collapsible Left Sidebar & Cmd+K Settings Search -->
     <AdminSidebar
       v-if="showAdminChrome"
       :site-title="siteTitle"
       @logout="onAdminLogout"
     />
+    <SettingsCommandPalette v-if="showAdminChrome" />
 
     <!-- Main Workspace Shell (shifts cleanly for 60px rail / 240px sidebar on desktop) -->
     <div

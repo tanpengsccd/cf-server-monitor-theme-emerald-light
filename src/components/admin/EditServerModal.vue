@@ -2,8 +2,19 @@
 import { Icon } from '@iconify/vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
-import { adminPost, BILLING_CYCLES, CURRENCY_OPTIONS } from '../../utils/adminApi.js'
+import {
+  adminPost,
+  BILLING_CYCLES,
+  CURRENCY_OPTIONS,
+  DDNS_TTL_OPTIONS,
+  ddnsFlagsToRecordTypes,
+  ddnsRecordTypesToFlags,
+  parseDdnsDomains
+} from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
+import DdnsDomainTagInput from './DdnsDomainTagInput.vue'
+import LockedControlGuard from './LockedControlGuard.vue'
+import SegmentedControl from './SegmentedControl.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -71,14 +82,22 @@ const form = reactive({
   }
 })
 
+const ddnsTagRef = ref(null)
+
 const ddnsForm = reactive({
   enabled: false,
   domain: '',
-  record_types: 'A',
+  recordA: true,
+  recordAAAA: true,
   proxied: false,
   ttl: 1,
   zone_id: ''
 })
+
+const ddnsDomainsList = computed(() => parseDdnsDomains(ddnsForm.domain))
+const ddnsCanSync = computed(() =>
+  ddnsDomainsList.value.length > 0 && Boolean(ddnsFlagsToRecordTypes({ a: ddnsForm.recordA, aaaa: ddnsForm.recordAAAA }))
+)
 
 const isTruthy = (v) => v === true || v === 1 || v === '1' || v === 'true'
 
@@ -150,9 +169,11 @@ watch(
     assetOpen.value = Boolean(meta.provider || meta.ssh_host || meta.ssh_alias || meta.purpose || extraKeys.length)
 
     const ddns = srv.ddns || {}
+    const flags = ddnsRecordTypesToFlags(ddns.domain ? ddns.record_types : 'both')
     ddnsForm.enabled = Boolean(ddns.enabled)
     ddnsForm.domain = ddns.domain || ''
-    ddnsForm.record_types = ddns.record_types || 'A'
+    ddnsForm.recordA = flags.a
+    ddnsForm.recordAAAA = flags.aaaa
     ddnsForm.proxied = Boolean(ddns.proxied)
     ddnsForm.ttl = Number(ddns.ttl) || 1
     ddnsForm.zone_id = ddns.zone_id || ''
@@ -163,6 +184,17 @@ watch(
 
 const saveDdns = async ({ syncAfter = false } = {}) => {
   if (!form.id || ddnsBusy.value) return
+  if (ddnsTagRef.value && !ddnsTagRef.value.commitDraft()) return
+  const domains = parseDdnsDomains(ddnsForm.domain)
+  const recordTypes = ddnsFlagsToRecordTypes({ a: ddnsForm.recordA, aaaa: ddnsForm.recordAAAA })
+  if (!recordTypes) {
+    errorMsg.value = t('ddnsRecordTypeRequired')
+    return
+  }
+  if ((ddnsForm.enabled || syncAfter) && domains.length === 0) {
+    errorMsg.value = t('ddnsDomainRequiredLockReason')
+    return
+  }
   ddnsBusy.value = syncAfter ? 'sync' : 'save'
   errorMsg.value = ''
   try {
@@ -171,10 +203,11 @@ const saveDdns = async ({ syncAfter = false } = {}) => {
       server_id: form.id,
       config: {
         enabled: ddnsForm.enabled,
-        domain: ddnsForm.domain.trim(),
-        record_types: ddnsForm.record_types,
+        domain: domains.join(','),
+        domains,
+        record_types: recordTypes,
         proxied: ddnsForm.proxied,
-        ttl: Number(ddnsForm.ttl) || 1,
+        ttl: ddnsForm.proxied ? 1 : (Number(ddnsForm.ttl) || 1),
         zone_id: ddnsForm.zone_id.trim()
       }
     }, props.apiIndex)
@@ -338,14 +371,18 @@ const submit = async () => {
               <label class="mb-1 block font-medium text-foreground">{{ t('serverTrafficLimitLabel') }}</label>
               <input v-model="form.traffic_limit" type="number" min="0" step="1" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
-            <div>
+            <div class="sm:col-span-2">
               <label class="mb-1 block font-medium text-foreground">{{ t('serverTrafficCalcLabel') }}</label>
-              <select v-model="form.traffic_calc_type" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option value="total">Total (UL+DL)</option>
-                <option value="ul">Upload</option>
-                <option value="dl">Download</option>
-                <option value="max">Max(UL,DL)</option>
-              </select>
+              <SegmentedControl
+                v-model="form.traffic_calc_type"
+                size="sm"
+                :options="[
+                  { value: 'total', label: 'Total' },
+                  { value: 'ul', label: 'UL' },
+                  { value: 'dl', label: 'DL' },
+                  { value: 'max', label: 'Max' }
+                ]"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverResetDayLabel') }}</label>
@@ -360,51 +397,65 @@ const submit = async () => {
             </div>
           </div>
 
-          <!-- Agent Intervals & Network -->
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <!-- Agent Intervals & Network (Segmented Pills instead of short dropdowns) -->
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverCollectIntervalLabel') }}</label>
-              <select v-model.number="form.collect_interval" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option v-for="s in [0, 1, 2, 5, 10]" :key="s" :value="s">{{ s }}</option>
-              </select>
+              <SegmentedControl
+                v-model="form.collect_interval"
+                size="sm"
+                :options="[0, 1, 2, 5, 10].map(s => ({ value: s, label: s === 0 ? 'Auto' : `${s}s` }))"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverReportIntervalLabel') }}</label>
-              <select v-model.number="form.report_interval" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option v-for="s in [30, 60, 120, 180]" :key="s" :value="s">{{ s }}</option>
-              </select>
+              <SegmentedControl
+                v-model="form.report_interval"
+                size="sm"
+                :options="[30, 60, 120, 180].map(s => ({ value: s, label: `${s}s` }))"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverConnectionModeLabel') }}</label>
-              <select v-model="form.connection_mode" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option value="auto">Auto (WS)</option>
-                <option value="http">HTTP</option>
-              </select>
+              <SegmentedControl
+                v-model="form.connection_mode"
+                size="sm"
+                :options="[
+                  { value: 'auto', label: 'Auto (WS)' },
+                  { value: 'http', label: 'HTTP' }
+                ]"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverWssIntervalLabel') }}</label>
-              <select v-model.number="form.wss_report_interval" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option v-for="s in 5" :key="s" :value="s">{{ s }}</option>
-              </select>
+              <SegmentedControl
+                v-model="form.wss_report_interval"
+                size="sm"
+                :options="[1, 2, 3, 4, 5].map(s => ({ value: s, label: `${s}s` }))"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverPingModeLabel') }}</label>
-              <select v-model="form.ping_mode" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                <option value="tcp">TCP</option>
-                <option value="icmp">ICMP (root)</option>
-              </select>
+              <SegmentedControl
+                v-model="form.ping_mode"
+                size="sm"
+                :options="[
+                  { value: 'tcp', label: 'TCP' },
+                  { value: 'icmp', label: 'ICMP (root)' }
+                ]"
+              />
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverInterfaceLabel') }}</label>
-              <input v-model.trim="form.interface" type="text" placeholder="eth0" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              <input v-model.trim="form.interface" type="text" placeholder="eth0" class="h-8 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverRxCorrectionLabel') }}</label>
-              <input v-model="form.rx_correction" type="number" min="0" step="0.1" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              <input v-model="form.rx_correction" type="number" min="0" step="0.1" class="h-8 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverTxCorrectionLabel') }}</label>
-              <input v-model="form.tx_correction" type="number" min="0" step="0.1" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              <input v-model="form.tx_correction" type="number" min="0" step="0.1" class="h-8 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
           </div>
 
@@ -456,38 +507,40 @@ const submit = async () => {
             </div>
           </div>
 
-          <!-- Collapsible Per-Node DDNS Section (Manual FQDN Only) -->
+          <!-- Collapsible Per-Node Multi-FQDN DDNS Section -->
           <div class="rounded-xl border border-border/70 bg-muted/20">
             <button type="button" class="flex w-full items-center justify-between px-3.5 py-2.5 text-left font-semibold text-foreground" @click="ddnsOpen = !ddnsOpen">
               <span class="flex items-center gap-1.5">
                 <Icon :icon="ddnsOpen ? 'tabler:chevron-down' : 'tabler:chevron-right'" width="15" height="15" />
                 <span>{{ t('ddnsQuickTitle') }}</span>
               </span>
-              <span class="font-mono text-[11px] font-normal text-muted-foreground">{{ ddnsForm.domain || t('ddnsUnbound') }}</span>
+              <span class="font-mono text-[11px] font-normal text-muted-foreground">
+                {{ ddnsDomainsList.length ? (ddnsDomainsList.length > 1 ? `${ddnsDomainsList[0]} +${ddnsDomainsList.length - 1}` : ddnsDomainsList[0]) : t('ddnsUnbound') }}
+              </span>
             </button>
             <div v-if="ddnsOpen" class="space-y-3 border-t border-border/60 px-3.5 py-3">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div class="sm:col-span-2">
-                  <label class="mb-1 block text-muted-foreground">{{ t('ddnsDomainLabel') }}</label>
-                  <input v-model.trim="ddnsForm.domain" type="text" :placeholder="t('ddnsDomainPlaceholder')" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                </div>
-                <div>
-                  <label class="mb-1 block text-muted-foreground">{{ t('ddnsRecordTypeLabel') }}</label>
-                  <select v-model="ddnsForm.record_types" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
-                    <option value="A">A</option>
-                    <option value="AAAA">AAAA</option>
-                    <option value="both">A + AAAA</option>
-                  </select>
-                </div>
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('ddnsMultiDomainLabel') }}</label>
+                <DdnsDomainTagInput ref="ddnsTagRef" v-model="ddnsForm.domain" @validation-error="msg => { errorMsg = msg }" />
               </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div class="flex flex-wrap items-center gap-4">
+                <label class="flex cursor-pointer items-center gap-2 font-medium text-foreground"><input v-model="ddnsForm.recordA" type="checkbox" class="size-4 accent-emerald-600"><span>{{ t('ddnsRecordA') }}</span></label>
+                <label class="flex cursor-pointer items-center gap-2 font-medium text-foreground"><input v-model="ddnsForm.recordAAAA" type="checkbox" class="size-4 accent-emerald-600"><span>{{ t('ddnsRecordAAAA') }}</span></label>
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label class="mb-1 block text-muted-foreground">{{ t('ddnsTtlLabel') }}</label>
-                  <select v-model.number="ddnsForm.ttl" :disabled="ddnsForm.proxied" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none disabled:opacity-50">
-                    <option :value="1">Auto</option><option :value="60">60s</option><option :value="300">300s</option><option :value="600">600s</option><option :value="3600">3600s</option>
-                  </select>
+                  <LockedControlGuard :locked="ddnsForm.proxied" :reason="t('ddnsProxiedTtlLockReason')" :block="false">
+                    <SegmentedControl
+                      :model-value="ddnsForm.proxied ? 1 : ddnsForm.ttl"
+                      :options="DDNS_TTL_OPTIONS"
+                      :disabled="ddnsForm.proxied"
+                      size="sm"
+                      @update:model-value="v => { ddnsForm.ttl = Number(v) || 1 }"
+                    />
+                  </LockedControlGuard>
                 </div>
-                <div class="sm:col-span-2">
+                <div>
                   <label class="mb-1 block text-muted-foreground">{{ t('ddnsZoneOverrideLabel') }}</label>
                   <input v-model.trim="ddnsForm.zone_id" type="text" :placeholder="t('ddnsZoneOverridePlaceholder')" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
                 </div>
@@ -501,9 +554,11 @@ const submit = async () => {
                   <button type="button" :disabled="Boolean(ddnsBusy)" class="h-7 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50" @click="saveDdns({ syncAfter: false })">
                     {{ ddnsBusy === 'save' ? '...' : t('ddnsSaveOnly') }}
                   </button>
-                  <button type="button" :disabled="Boolean(ddnsBusy) || !ddnsForm.domain.trim()" class="h-7 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950" @click="saveDdns({ syncAfter: true })">
-                    {{ ddnsBusy === 'sync' ? '...' : t('ddnsSaveAndSync') }}
-                  </button>
+                  <LockedControlGuard :locked="!ddnsCanSync" :reason="t('ddnsDomainRequiredLockReason')" :block="false">
+                    <button type="button" :disabled="Boolean(ddnsBusy) || !ddnsCanSync" class="h-7 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950" @click="saveDdns({ syncAfter: true })">
+                      {{ ddnsBusy === 'sync' ? '...' : t('ddnsSaveAndSync') }}
+                    </button>
+                  </LockedControlGuard>
                 </div>
               </div>
             </div>

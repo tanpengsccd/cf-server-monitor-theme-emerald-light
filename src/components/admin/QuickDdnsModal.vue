@@ -1,9 +1,19 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
-import { adminPost } from '../../utils/adminApi.js'
+import {
+  adminPost,
+  DDNS_TTL_OPTIONS,
+  ddnsFlagsToRecordTypes,
+  ddnsRecordTypesToFlags,
+  parseDdnsDomains
+} from '../../utils/adminApi.js'
 import { t } from '../../utils/i18n.js'
+import { getServerIpInfo } from '../../utils/server.js'
+import DdnsDomainTagInput from './DdnsDomainTagInput.vue'
+import LockedControlGuard from './LockedControlGuard.vue'
+import SegmentedControl from './SegmentedControl.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -14,14 +24,15 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'updated'])
 
-const domainInputRef = ref(null)
+const tagInputRef = ref(null)
 const busy = ref('')
 const errorMsg = ref('')
 
 const form = reactive({
   enabled: false,
   domain: '',
-  record_types: 'A',
+  recordA: true,
+  recordAAAA: true,
   proxied: false,
   ttl: 1,
   zone_id: ''
@@ -33,32 +44,65 @@ watch(
     if (!isOpen || !srv) return
     errorMsg.value = ''
     const ddns = srv.ddns || {}
+    const hasConfigured = Boolean(ddns.domain)
+    const flags = ddnsRecordTypesToFlags(hasConfigured ? ddns.record_types : 'both')
     form.enabled = forceEnable ? true : Boolean(ddns.enabled)
     form.domain = ddns.domain || ''
-    form.record_types = ddns.record_types || 'A'
+    form.recordA = flags.a
+    form.recordAAAA = flags.aaaa
     form.proxied = Boolean(ddns.proxied)
     form.ttl = Number(ddns.ttl) || 1
     form.zone_id = ddns.zone_id || ''
     await nextTick()
-    if (!form.domain) domainInputRef.value?.focus()
+    if (!form.domain) tagInputRef.value?.focus()
   },
   { immediate: true }
 )
 
-const saveConfig = async ({ syncAfter = false } = {}) => {
+const serverIp = computed(() => getServerIpInfo(props.server || {}))
+const boundDomains = computed(() => parseDdnsDomains(form.domain))
+const effectiveRecordTypes = computed(() => ddnsFlagsToRecordTypes({ a: form.recordA, aaaa: form.recordAAAA }))
+const canSyncNow = computed(() => boundDomains.value.length > 0 && Boolean(effectiveRecordTypes.value))
+
+const lastSyncText = computed(() => {
+  const ts = Number(props.server?.ddns?.last_synced_at) || 0
+  if (!ts) return ''
+  try {
+    return new Date(ts).toLocaleString()
+  } catch {
+    return ''
+  }
+})
+
+const saveDdns = async ({ syncNow = false } = {}) => {
   if (!props.server || busy.value) return
+  if (tagInputRef.value && !tagInputRef.value.commitDraft()) return
+
+  const domains = parseDdnsDomains(form.domain)
+  const recordTypes = ddnsFlagsToRecordTypes({ a: form.recordA, aaaa: form.recordAAAA })
+
+  if (!recordTypes) {
+    errorMsg.value = t('ddnsRecordTypeRequired')
+    return
+  }
+  if ((form.enabled || syncNow) && domains.length === 0) {
+    errorMsg.value = t('ddnsDomainRequiredLockReason')
+    return
+  }
+
   errorMsg.value = ''
-  busy.value = syncAfter ? 'sync' : 'save'
+  busy.value = syncNow ? 'sync' : 'save'
   try {
     const saveRes = await adminPost({
       action: 'ddns_save',
       server_id: props.server.id,
       config: {
         enabled: form.enabled,
-        domain: form.domain.trim(),
-        record_types: form.record_types,
+        domain: domains.join(','),
+        domains,
+        record_types: recordTypes,
         proxied: form.proxied,
-        ttl: Number(form.ttl) || 1,
+        ttl: form.proxied ? 1 : (Number(form.ttl) || 1),
         zone_id: form.zone_id.trim()
       }
     }, props.apiIndex)
@@ -68,38 +112,29 @@ const saveConfig = async ({ syncAfter = false } = {}) => {
       return
     }
 
-    let nextConfig = saveRes.data?.config || { ...form }
-
-    if (syncAfter) {
+    if (syncNow) {
       const syncRes = await adminPost({
         action: 'ddns_sync',
         server_id: props.server.id,
         force: true
       }, props.apiIndex)
-      const first = syncRes.data?.results?.[0]
-      if (syncRes.error || !first?.ok) {
-        errorMsg.value = first?.error || syncRes.error || 'Sync failed'
-        emit('updated', { serverId: props.server.id, refresh: true })
+      if (syncRes.error || syncRes.data?.ok === false) {
+        const detail = syncRes.data?.results?.[0]?.error || syncRes.error || t('ddnsError')
+        errorMsg.value = detail
+        emit('updated')
         return
       }
-      showAdminToast(`${props.server.name}: ${first.comment || t('ddnsSyncSuccessToast')}`, 'success')
-      emit('updated', { serverId: props.server.id, refresh: true })
-      emit('close')
-      return
+      const comment = syncRes.data?.results?.[0]?.comment || ''
+      showAdminToast(comment ? `${t('ddnsSyncSuccessToast')} (${comment})` : t('ddnsSyncSuccessToast'), 'success')
+    } else {
+      showAdminToast(t('ddnsSavedToast'), 'success')
     }
 
-    showAdminToast(`${props.server.name}: ${t('ddnsSavedToast')}`, 'success')
-    emit('updated', { serverId: props.server.id, config: nextConfig, refresh: true })
+    emit('updated')
     emit('close')
   } finally {
     busy.value = ''
   }
-}
-
-const formatTime = (ms) => {
-  if (!ms) return ''
-  const d = new Date(Number(ms))
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
 }
 </script>
 
@@ -110,29 +145,39 @@ const formatTime = (ms) => {
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
       @click.self="emit('close')"
     >
-      <div class="w-full max-w-md rounded-2xl border border-border bg-card shadow-2xl">
-        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
-          <div class="min-w-0">
-            <h3 class="truncate text-sm font-bold text-foreground">{{ t('ddnsQuickTitle') }}</h3>
-            <p class="mt-0.5 truncate text-xs text-muted-foreground">
-              {{ server.name }}
-              <span v-if="server.ip_v4 && server.ip_v4 !== '0'" class="ml-1.5 font-mono text-[11px]">v4: {{ server.ip_v4 }}</span>
-              <span v-if="server.ip_v6 && server.ip_v6 !== '0'" class="ml-1.5 font-mono text-[11px]">v6: {{ server.ip_v6 }}</span>
-            </p>
+      <div class="w-full max-w-[540px] rounded-2xl border border-border bg-card shadow-2xl">
+        <!-- Header -->
+        <div class="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
+          <div class="flex min-w-0 items-start gap-3">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-emerald-600 dark:text-emerald-400">
+              <Icon icon="tabler:world-cog" width="19" height="19" />
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold tracking-tight text-foreground">{{ t('ddnsQuickTitle') }}</h3>
+              <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                {{ server.name }}
+                <template v-if="serverIp.ipv4"> · IPv4 {{ serverIp.ipv4 }}</template>
+                <template v-if="serverIp.ipv6"> · IPv6 {{ serverIp.ipv6 }}</template>
+              </p>
+            </div>
           </div>
           <button
             type="button"
-            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="emit('close')"
           >
             <Icon icon="tabler:x" width="16" height="16" />
           </button>
         </div>
 
-        <div class="space-y-4 px-5 py-4 text-xs">
-          <!-- Enable switch -->
-          <div class="flex items-center justify-between rounded-xl border border-border/70 bg-muted/35 px-3.5 py-2.5">
-            <span class="font-medium text-foreground">{{ t('ddnsEnabledLabel') }}</span>
+        <!-- Body -->
+        <div class="max-h-[72vh] space-y-4 overflow-y-auto px-5 py-4 text-xs">
+          <!-- Master Enable Switch Bar -->
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-accent/70 px-3.5 py-3">
+            <div>
+              <div class="font-semibold text-foreground">{{ t('ddnsEnabledLabel') }}</div>
+              <div class="mt-0.5 text-[11px] text-muted-foreground">{{ t('ddnsEnableSub') }}</div>
+            </div>
             <button
               type="button"
               role="switch"
@@ -148,108 +193,151 @@ const formatTime = (ms) => {
             </button>
           </div>
 
-          <!-- Domain FQDN (Manual Input Only — No CMDB Import) -->
+          <!-- Multi-FQDN Tag Input -->
           <div>
-            <label class="mb-1.5 block font-medium text-foreground">{{ t('ddnsDomainLabel') }}</label>
-            <input
-              ref="domainInputRef"
-              v-model.trim="form.domain"
-              type="text"
-              autocomplete="off"
-              :placeholder="t('ddnsDomainPlaceholder')"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-            >
+            <div class="mb-1.5 flex items-center justify-between gap-2">
+              <label class="font-semibold text-foreground">{{ t('ddnsMultiDomainLabel') }}</label>
+              <span
+                v-if="boundDomains.length > 0"
+                class="rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground tabular-nums"
+              >
+                {{ t('ddnsMultiDomainCount').replace('{n}', String(boundDomains.length)) }}
+              </span>
+            </div>
+            <DdnsDomainTagInput
+              ref="tagInputRef"
+              v-model="form.domain"
+              @validation-error="msg => { errorMsg = msg }"
+            />
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="mb-1.5 block font-medium text-foreground">{{ t('ddnsRecordTypeLabel') }}</label>
-              <select
-                v-model="form.record_types"
-                class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+          <!-- Record Types Checkboxes (Default BOTH Checked — No Dropdown!) -->
+          <div>
+            <label class="mb-1.5 block font-semibold text-foreground">{{ t('ddnsRecordTypesMultiLabel') }}</label>
+            <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label
+                class="flex cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors"
+                :class="form.recordA
+                  ? 'border-emerald-500/50 bg-emerald-500/10 text-foreground'
+                  : 'border-border bg-background/60 text-muted-foreground hover:bg-muted/40'"
               >
-                <option value="A">A (IPv4)</option>
-                <option value="AAAA">AAAA (IPv6)</option>
-                <option value="both">A + AAAA</option>
-              </select>
-            </div>
-            <div>
-              <label class="mb-1.5 block font-medium text-foreground">{{ t('ddnsTtlLabel') }}</label>
-              <select
-                v-model.number="form.ttl"
-                :disabled="form.proxied"
-                class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+                <input v-model="form.recordA" type="checkbox" class="mt-0.5 size-4 rounded accent-emerald-600">
+                <span class="min-w-0">
+                  <span class="block font-semibold text-foreground">{{ t('ddnsRecordA') }}</span>
+                  <span class="mt-0.5 block truncate font-mono text-[10.5px] text-muted-foreground">
+                    {{ serverIp.ipv4 || t('ddnsNoIpReported') }}
+                  </span>
+                </span>
+              </label>
+
+              <label
+                class="flex cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors"
+                :class="form.recordAAAA
+                  ? 'border-emerald-500/50 bg-emerald-500/10 text-foreground'
+                  : 'border-border bg-background/60 text-muted-foreground hover:bg-muted/40'"
               >
-                <option :value="1">Auto</option>
-                <option :value="60">60s</option>
-                <option :value="300">300s</option>
-                <option :value="600">600s</option>
-                <option :value="3600">3600s</option>
-              </select>
+                <input v-model="form.recordAAAA" type="checkbox" class="mt-0.5 size-4 rounded accent-emerald-600">
+                <span class="min-w-0">
+                  <span class="block font-semibold text-foreground">{{ t('ddnsRecordAAAA') }}</span>
+                  <span class="mt-0.5 block truncate font-mono text-[10.5px] text-muted-foreground">
+                    {{ serverIp.ipv6 || t('ddnsNoIpReported') }}
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
 
-          <label class="flex cursor-pointer items-center gap-2 text-foreground">
-            <input v-model="form.proxied" type="checkbox" class="size-4 rounded border-input accent-emerald-600">
-            <span>{{ t('ddnsProxyLabel') }}</span>
-          </label>
+          <!-- Proxy Checkbox + TTL Segmented Control (Locked when Proxied!) -->
+          <div class="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+            <label class="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+              <input v-model="form.proxied" type="checkbox" class="size-4 rounded accent-emerald-600">
+              <span>{{ t('ddnsProxyLabel') }}</span>
+            </label>
 
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="font-medium text-muted-foreground">{{ t('ddnsTtlLabel') }}:</span>
+              <LockedControlGuard
+                :locked="form.proxied"
+                :reason="t('ddnsProxiedTtlLockReason')"
+                :block="false"
+              >
+                <SegmentedControl
+                  :model-value="form.proxied ? 1 : form.ttl"
+                  :options="DDNS_TTL_OPTIONS"
+                  :disabled="form.proxied"
+                  size="sm"
+                  @update:model-value="v => { form.ttl = Number(v) || 1 }"
+                />
+              </LockedControlGuard>
+            </div>
+          </div>
+
+          <!-- Optional Zone Override -->
           <div>
             <label class="mb-1.5 block font-medium text-foreground">{{ t('ddnsZoneOverrideLabel') }}</label>
             <input
               v-model.trim="form.zone_id"
               type="text"
-              autocomplete="off"
               :placeholder="t('ddnsZoneOverridePlaceholder')"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none"
+              class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground placeholder:font-sans placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none"
             >
           </div>
 
-          <!-- Last sync telemetry -->
+          <!-- Last Sync Strip -->
           <div
-            v-if="server.ddns?.last_status || server.ddns?.last_error"
-            class="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground"
+            v-if="lastSyncText || server.ddns?.last_error"
+            class="flex items-start gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-2 text-[11px]"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-medium text-foreground">
-                {{ server.ddns.last_status === 'error' ? t('ddnsError') : t('ddnsSynced') }}
-                <span v-if="server.ddns.last_trigger" class="ml-1 opacity-75">({{ server.ddns.last_trigger }})</span>
-              </span>
-              <span v-if="server.ddns.last_synced_at" class="font-mono">{{ formatTime(server.ddns.last_synced_at) }}</span>
+            <span
+              class="mt-1 size-1.5 shrink-0 rounded-full"
+              :class="server.ddns?.last_error ? 'bg-rose-500' : 'bg-emerald-500'"
+            />
+            <div class="min-w-0 font-mono text-muted-foreground">
+              <div v-if="lastSyncText">{{ t('ddnsLastSyncLabel') }}: {{ lastSyncText }}</div>
+              <div v-if="server.ddns?.last_error" class="mt-0.5 text-rose-500">{{ server.ddns.last_error }}</div>
             </div>
-            <p v-if="server.ddns.last_error" class="mt-1 break-all text-rose-500">{{ server.ddns.last_error }}</p>
           </div>
 
-          <p v-if="errorMsg" class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+          <div v-if="errorMsg" class="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-rose-600 dark:text-rose-400">
             {{ errorMsg }}
-          </p>
+          </div>
         </div>
 
-        <div class="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+        <!-- Footer -->
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-5 py-3.5">
           <button
             type="button"
-            class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+            class="h-8 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
             @click="emit('close')"
           >
             {{ t('cancelBtn') }}
           </button>
-          <button
-            type="button"
-            :disabled="Boolean(busy)"
-            class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            @click="saveConfig({ syncAfter: false })"
-          >
-            {{ busy === 'save' ? '...' : t('ddnsSaveOnly') }}
-          </button>
-          <button
-            type="button"
-            :disabled="Boolean(busy) || !form.domain.trim()"
-            class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
-            @click="saveConfig({ syncAfter: true })"
-          >
-            <Icon v-if="busy === 'sync'" icon="tabler:loader-2" width="14" height="14" class="animate-spin" />
-            <span>{{ t('ddnsSaveAndSync') }}</span>
-          </button>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              :disabled="Boolean(busy)"
+              class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              @click="saveDdns({ syncNow: false })"
+            >
+              {{ busy === 'save' ? '...' : t('ddnsSaveOnly') }}
+            </button>
+            <LockedControlGuard
+              :locked="!canSyncNow"
+              :reason="t('ddnsDomainRequiredLockReason')"
+              :block="false"
+            >
+              <button
+                type="button"
+                :disabled="Boolean(busy) || !canSyncNow"
+                class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                @click="saveDdns({ syncNow: true })"
+              >
+                <Icon icon="tabler:refresh" width="14" height="14" :class="busy === 'sync' ? 'animate-spin' : ''" />
+                <span>{{ t('ddnsSaveAndSync') }}</span>
+              </button>
+            </LockedControlGuard>
+          </div>
         </div>
       </div>
     </div>
