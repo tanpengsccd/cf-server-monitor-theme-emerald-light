@@ -1,7 +1,8 @@
 {
   "projectId": "9512790511615088068",
   "title": "CFSM Emerald Light Gen-2 Admin",
-  "lastSyncTime": "2026-12-04T08:27:00Z",
+  "lastSyncTime": "2026-12-04T09:57:27Z",
+  "designMdScreenId": "13747772665396013690",
   "designSystem": {
     "assetId": "9059546416084551367",
     "name": "assets/9059546416084551367",
@@ -12,6 +13,7 @@
     "tertiaryColor": "#0284c7",
     "backgroundColor": "#fbfcfd",
     "fontFamily": "GEIST",
+    "monoFontFamily": "JetBrains Mono",
     "roundness": "ROUND_EIGHT"
   },
   "darkDesignSystem": {
@@ -24,6 +26,7 @@
     "tertiaryColor": "#38bdf8",
     "backgroundColor": "#090c12",
     "fontFamily": "GEIST",
+    "monoFontFamily": "JetBrains Mono",
     "roundness": "ROUND_EIGHT"
   },
   "screens": [
@@ -69,6 +72,78 @@
       "htmlPath": ".stitch/designs/admin-api-mcp-console.html",
       "screenshotFileName": "projects/9512790511615088068/files/5f1feb1d01424b079dd83c7e9be695ce",
       "htmlFileName": "projects/9512790511615088068/files/625cfb2cac1a4fa085fed542ebf95a9d"
+    }
+  ],
+  "syncedProductionScreens": [
+    {
+      "route": "/",
+      "screenId": "12980166806913261030",
+      "colorMode": "LIGHT",
+      "width": 2560,
+      "height": 1600,
+      "snapshotPath": ".stitch/snapshots/visitor-home.html",
+      "htmlFileName": "projects/9512790511615088068/files/12980166806913261228",
+      "screenshotFileName": "projects/9512790511615088068/files/12980166806913261129"
+    },
+    {
+      "route": "/admin/login",
+      "screenId": "1253167435461828175",
+      "colorMode": "LIGHT",
+      "width": 2560,
+      "height": 1600,
+      "snapshotPath": ".stitch/snapshots/admin-login.html",
+      "htmlFileName": "projects/9512790511615088068/files/1253167435461826493",
+      "screenshotFileName": "projects/9512790511615088068/files/1253167435461825286"
+    },
+    {
+      "route": "/admin/servers",
+      "screenId": "11333019769894756841",
+      "colorMode": "LIGHT",
+      "width": 3206,
+      "height": 1600,
+      "snapshotPath": ".stitch/snapshots/admin-servers.html",
+      "htmlFileName": "projects/9512790511615088068/files/11333019769894759659",
+      "screenshotFileName": "projects/9512790511615088068/files/11333019769894760298"
+    },
+    {
+      "route": "/admin/settings/cloudflare",
+      "screenId": "8482391065208147822",
+      "colorMode": "LIGHT",
+      "width": 2560,
+      "height": 2598,
+      "snapshotPath": ".stitch/snapshots/admin-settings-cloudflare.html",
+      "htmlFileName": "projects/9512790511615088068/files/8482391065208146124",
+      "screenshotFileName": "projects/9512790511615088068/files/8482391065208144925"
+    },
+    {
+      "route": "/admin/api-mcp",
+      "screenId": "6852321644739490395",
+      "colorMode": "DARK",
+      "width": 2560,
+      "height": 1942,
+      "snapshotPath": ".stitch/snapshots/admin-api-mcp.html",
+      "htmlFileName": "projects/9512790511615088068/files/6852321644739492901",
+      "screenshotFileName": "projects/9512790511615088068/files/6852321644739491648"
+    },
+    {
+      "route": "/admin/database",
+      "screenId": "603469957619527671",
+      "colorMode": "LIGHT",
+      "width": 2560,
+      "height": 1600,
+      "snapshotPath": ".stitch/snapshots/admin-database.html",
+      "htmlFileName": "projects/9512790511615088068/files/603469957619524973",
+      "screenshotFileName": "projects/9512790511615088068/files/603469957619524274"
+    },
+    {
+      "route": "/admin/theme-store",
+      "screenId": "17547730878367840387",
+      "colorMode": "LIGHT",
+      "width": 2560,
+      "height": 1882,
+      "snapshotPath": ".stitch/snapshots/admin-theme-store.html",
+      "htmlFileName": "projects/9512790511615088068/files/17547730878367840021",
+      "screenshotFileName": "projects/9512790511615088068/files/17547730878367840204"
     }
   ]
 }
