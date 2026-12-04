@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>CF-Server-Monitor Gen-2 — 服务器管理</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-fixed-dim": "#93ccff",
+            "on-secondary": "#ffffff",
+            "surface": "#f8f9fa",
+            "on-secondary-fixed": "#191c1f",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f3f4f5",
+            "on-tertiary": "#ffffff",
+            "secondary-fixed": "#e0e2e6",
+            "background": "#f8f9fa",
+            "outline": "#6d7a72",
+            "on-secondary-container": "#606366",
+            "outline-variant": "#bccac0",
+            "primary-fixed": "#85f8c4",
+            "primary-container": "#00855d",
+            "secondary": "#5b5f62",
+            "on-surface": "#191c1d",
+            "secondary-container": "#dee0e4",
+            "surface-tint": "#006c4a",
+            "inverse-surface": "#2e3132",
+            "on-primary-fixed": "#002114",
+            "surface-variant": "#e1e3e4",
+            "surface-container-highest": "#e1e3e4",
+            "error-container": "#ffdad6",
+            "surface-container-high": "#e7e8e9",
+            "surface-container": "#edeeef",
+            "on-tertiary-container": "#fdfcff",
+            "on-tertiary-fixed-variant": "#004b73",
+            "tertiary": "#006194",
+            "on-primary-container": "#f5fff7",
+            "on-primary-fixed-variant": "#005137",
+            "surface-container-lowest": "#ffffff",
+            "tertiary-fixed": "#cce5ff",
+            "on-secondary-fixed-variant": "#44474a",
+            "on-primary": "#ffffff",
+            "inverse-on-surface": "#f0f1f2",
+            "secondary-fixed-dim": "#c4c7ca",
+            "primary": "#006948",
+            "on-tertiary-fixed": "#001d31",
+            "surface-bright": "#f8f9fa",
+            "inverse-primary": "#68dba9",
+            "tertiary-container": "#007bb9",
+            "on-error-container": "#93000a",
+            "surface-dim": "#d9dadb",
+            "on-surface-variant": "#3d4a42",
+            "primary-fixed-dim": "#68dba9",
+            "on-background": "#191c1d",
+            "error": "#ba1a1a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "space-xl": "1.5rem",
+            "gutter": "0.75rem",
+            "space-lg": "1rem",
+            "space-md": "0.75rem"
+          },
+          "fontFamily": {
+            "headline-sm": ["Geist"],
+            "title-sm": ["Geist"],
+            "display-md": ["Geist"],
+            "label-xs": ["Geist"],
+            "body-sm": ["Geist"],
+            "table-cell": ["Geist"],
+            "mono-xs": ["JetBrains Mono"]
+          },
+          "fontSize": {
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "display-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-xs": ["11px", { "lineHeight": "14px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "letterSpacing": "0", "fontWeight": "400" }],
+            "table-cell": ["12px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
+            "mono-xs": ["11px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .emerald-ambient-glow {
+      background-image: radial-gradient(ellipse 65% 320px at 50% 0%, rgba(0, 105, 72, 0.06), transparent 75%);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-sm text-body-sm antialiased emerald-ambient-glow min-h-screen">
+<!-- Left Collapsible Icon Rail (60px wide collapsed state) -->
+<aside class="fixed left-0 top-0 h-screen w-[60px] z-50 bg-surface-container-lowest dark:bg-inverse-surface border-r border-outline-variant/60 dark:border-outline flex flex-col justify-between items-center py-3 transition-all duration-200">
+<!-- Top: Expand chevron -->
+<div class="flex flex-col items-center gap-3 w-full">
+<button class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" title="展开侧边栏">
+<span class="material-symbols-outlined text-[20px]">chevron_right</span>
+</button>
+<!-- Center Navigation Icons -->
+<nav aria-label="主导航" class="flex flex-col items-center gap-1.5 w-full px-2 mt-1">
+<!-- Active: 服务器 -->
+<a class="w-10 h-10 rounded-xl flex items-center justify-center bg-primary-fixed/45 text-primary dark:text-inverse-primary font-semibold transition-colors duration-150" href="#" title="服务器">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">dns</span>
+</a>
+<!-- 系统设置 -->
+<a class="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" href="#" title="系统设置">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+</a>
+<!-- API / MCP 服务 -->
+<a class="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" href="#" title="API / MCP 服务">
+<span class="material-symbols-outlined text-[20px]">api</span>
+</a>
+<!-- 数据库管理 -->
+<a class="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" href="#" title="数据库管理">
+<span class="material-symbols-outlined text-[20px]">storage</span>
+</a>
+<!-- 主题商店 -->
+<a class="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface transition-colors duration-150" href="#" title="主题商店">
+<span class="material-symbols-outlined text-[20px]">palette</span>
+</a>
+</nav>
+</div>
+<!-- Bottom: Logout -->
+<div class="w-full px-2 flex justify-center">
+<button class="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant hover:bg-error-container/60 hover:text-error transition-colors duration-150" title="退出登录">
+<span class="material-symbols-outlined text-[20px]">logout</span>
+</button>
+</div>
+</aside>
+<!-- Fluid Right Main Column -->
+<div class="pl-[60px] min-h-screen flex flex-col">
+<!-- Slim Sticky Top Glass Header (56px height) -->
+<header class="sticky top-0 w-full h-14 z-40 bg-surface-container-lowest/80 dark:bg-inverse-surface/80 backdrop-blur-md border-b border-outline-variant/60 dark:border-outline flex justify-between items-center px-5">
+<!-- Left: Brand + WS Status -->
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[16px]">hub</span>
+</div>
+<span class="font-headline-sm text-headline-sm text-on-surface dark:text-inverse-on-surface tracking-tight">Cloudflare SM</span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-fixed/40 text-on-primary-fixed-variant font-label-xs text-label-xs">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+          WS 已连接
+        </span>
+</div>
+<!-- Right: Visitor Preview + Language + Theme -->
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors duration-150 font-table-cell text-table-cell">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">visibility</span>
+<span>访客预览</span>
+</button>
+<button class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 font-label-xs text-label-xs">
+<span class="material-symbols-outlined text-[15px]">translate</span>
+<span>中 / EN</span>
+</button>
+<button class="w-8 h-8 rounded-lg border border-outline-variant/70 bg-surface-container-lowest flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" id="themeToggle" title="切换浅色/深色模式">
+<span class="material-symbols-outlined text-[18px]">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Scrollable Workspace -->
+<main class="flex-1 w-full max-w-[1440px] mx-auto px-5 py-4 space-y-3.5">
+<!-- 3. Compact 4-Card Overview Stats Strip -->
+<section class="grid grid-cols-4 gap-3">
+<!-- Card 1: 在线节点 -->
+<div class="bg-surface-container-lowest/85 backdrop-blur-sm border border-outline-variant/60 rounded-xl px-4 py-3 flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-label-xs text-label-xs text-on-surface-variant">在线节点</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-xs text-label-xs tabular-nums">2 离线</span>
+</div>
+<div class="mt-1.5 flex items-baseline gap-1 tabular-nums">
+<span class="font-display-md text-display-md text-on-surface">26</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">/ 28</span>
+</div>
+</div>
+<!-- Card 2: 实时带宽 -->
+<div class="bg-surface-container-lowest/85 backdrop-blur-sm border border-outline-variant/60 rounded-xl px-4 py-3 flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-label-xs text-label-xs text-on-surface-variant">实时带宽</span>
+<span class="material-symbols-outlined text-[16px] text-primary">speed</span>
+</div>
+<div class="mt-1.5 flex items-center gap-3 tabular-nums">
+<span class="font-title-sm text-title-sm text-primary">↓ 18.4 MB/s</span>
+<span class="font-title-sm text-title-sm text-tertiary">↑ 12.1 MB/s</span>
+</div>
+</div>
+<!-- Card 3: 总流量 -->
+<div class="bg-surface-container-lowest/85 backdrop-blur-sm border border-outline-variant/60 rounded-xl px-4 py-3 flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-label-xs text-label-xs text-on-surface-variant">总流量</span>
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">data_usage</span>
+</div>
+<div class="mt-1.5 flex items-baseline justify-between gap-2 tabular-nums">
+<span class="font-display-md text-display-md text-on-surface">42.8 TB</span>
+<span class="font-label-xs text-label-xs text-on-surface-variant">↑ 19.2 TB · ↓ 23.6 TB</span>
+</div>
+</div>
+<!-- Card 4: 剩余价值 -->
+<div class="bg-surface-container-lowest/85 backdrop-blur-sm border border-outline-variant/60 rounded-xl px-4 py-3 flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-label-xs text-label-xs text-on-surface-variant">剩余价值</span>
+<span class="font-label-xs text-label-xs text-on-surface-variant tabular-nums">28 台节点</span>
+</div>
+<div class="mt-1.5 flex items-baseline gap-1 tabular-nums">
+<span class="font-display-md text-display-md text-on-surface">¥ 1,284</span>
+</div>
+</div>
+</section>
+<!-- 4. Filter Bar & Slim Admin Action Toolbar -->
+<section class="flex flex-wrap items-center justify-between gap-3">
+<!-- Left: Region Chips + Group Dropdown + Search -->
+<div class="flex items-center gap-2 flex-wrap">
+<div class="flex items-center gap-1 bg-surface-container-lowest border border-outline-variant/60 rounded-lg p-1" id="regionFilters">
+<button class="region-chip px-2.5 py-1 rounded-md bg-primary-fixed/50 text-on-primary-fixed-variant font-table-cell text-table-cell font-semibold transition-colors" data-region="all">全部 28</button>
+<button class="region-chip px-2.5 py-1 rounded-md text-on-surface-variant hover:bg-surface-container font-table-cell text-table-cell transition-colors" data-region="JP">🇯🇵 日本 8</button>
+<button class="region-chip px-2.5 py-1 rounded-md text-on-surface-variant hover:bg-surface-container font-table-cell text-table-cell transition-colors" data-region="HK">🇭🇰 香港 6</button>
+<button class="region-chip px-2.5 py-1 rounded-md text-on-surface-variant hover:bg-surface-container font-table-cell text-table-cell transition-colors" data-region="US">🇺🇸 美国 9</button>
+<button class="region-chip px-2.5 py-1 rounded-md text-on-surface-variant hover:bg-surface-container font-table-cell text-table-cell transition-colors" data-region="SG">🇸🇬 新加坡 5</button>
+</div>
+<select class="h-8 pl-2.5 pr-7 rounded-lg border border-outline-variant/60 bg-surface-container-lowest text-on-surface font-table-cell text-table-cell focus:border-primary focus:ring-0">
+<option>全部分组</option>
+<option>生产环境</option>
+<option>CN2 GIA</option>
+<option>边缘备份</option>
+</select>
+<div class="relative">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2">search</span>
+<input class="h-8 w-56 pl-8 pr-3 rounded-lg border border-outline-variant/60 bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/70 font-table-cell text-table-cell focus:border-primary focus:ring-0" id="serverSearch" placeholder="搜索节点、IP 或域名..." type="text"/>
+</div>
+</div>
+<!-- Right: Admin Action Buttons -->
+<div class="flex items-center gap-2">
+<button class="h-8 px-3 rounded-lg bg-primary text-on-primary hover:bg-primary-container transition-colors font-table-cell text-table-cell inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>添加服务器</span>
+</button>
+<button class="h-8 px-2.5 rounded-lg border border-outline-variant/70 bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors font-table-cell text-table-cell">自动接入</button>
+<button class="h-8 px-2.5 rounded-lg border border-outline-variant/70 bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors font-table-cell text-table-cell">同步全部 DDNS</button>
+<button class="h-8 px-2.5 rounded-lg border border-outline-variant/60 bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-colors font-table-cell text-table-cell">批量/排序</button>
+<button class="h-8 w-8 rounded-lg border border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors flex items-center justify-center" title="刷新缓存">
+<span class="material-symbols-outlined text-[16px]">refresh</span>
+</button>
+</div>
+</section>
+<!-- 5. Primary Content Area — High-Density Row-Only Live Server Table -->
+<section class="bg-surface-container-lowest border border-outline-variant/60 rounded-xl overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full border-collapse text-left">
+<thead>
+<tr class="bg-surface-container-low border-b border-outline-variant/60 text-on-surface-variant font-label-xs text-label-xs">
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap">节点</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap w-28">CPU</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap w-32">内存</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap w-28">硬盘</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap">实时速率</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap">三网延迟</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap">IP 地址</th>
+<th class="py-2.5 px-3 border-r border-outline-variant/40 whitespace-nowrap">DDNS</th>
+<th class="py-2.5 px-3 text-right whitespace-nowrap">操作</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/40 font-table-cell text-table-cell tabular-nums" id="serverTableBody">
+<!-- Row 1 (Online - JP) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="JP" data-search="JP-Tokyo-Vultr 45.76.198.12 jp1.example.com">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇯🇵</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">terminal</span>
+<span class="font-semibold text-on-surface">JP-Tokyo-Vultr</span>
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant/70" title="访客不可见">lock</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>18%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 18%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>42%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 42%"></div></div>
+<div class="w-full h-0.5 rounded-full bg-surface-container-high mt-0.5 overflow-hidden"><div class="h-full bg-tertiary rounded-full" style="width: 12%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>31%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 31%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 3.2 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 5.8 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 8 L7 6 L13 9 L19 4 L25 7 L31 5 L35 6" stroke="#10b981" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">48ms</strong></span>
+<span>联通 <strong class="text-on-surface">52ms</strong></span>
+<span>移动 <strong class="text-on-surface">61ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-1.5 font-mono-xs text-mono-xs">
+<span>45.76.198.12</span>
+<span class="px-1 py-0.2 rounded bg-surface-container-high text-on-surface-variant text-[10px]">v6</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="ddns-switch w-8 h-4 rounded-full bg-primary p-0.5 flex items-center justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-lowest border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                      jp1.example.com
+                    </span>
+<button class="sync-ddns-btn w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="立即同步 DDNS">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+</button>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 2 (Online - HK) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="HK" data-search="HK-CN2-GIA-01 103.214.88.45 hk1.example.com">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇭🇰</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">deployed_code</span>
+<span class="font-semibold text-on-surface">HK-CN2-GIA-01</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>34%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 34%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>61%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 61%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>48%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 48%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 4.1 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 6.9 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 7 L7 8 L13 5 L19 6 L25 4 L31 7 L35 5" stroke="#10b981" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">31ms</strong></span>
+<span>联通 <strong class="text-on-surface">38ms</strong></span>
+<span>移动 <strong class="text-on-surface">42ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap font-mono-xs text-mono-xs">103.214.88.45</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="ddns-switch w-8 h-4 rounded-full bg-primary p-0.5 flex items-center justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-lowest border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                      hk1.example.com
+                    </span>
+<button class="sync-ddns-btn w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="立即同步 DDNS">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+</button>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 3 (Online - US, DDNS drifted) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="US" data-search="US-LA-DMIT-Pro 154.17.229.81 us2.example.com">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇺🇸</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">dns</span>
+<span class="font-semibold text-on-surface">US-LA-DMIT-Pro</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>52%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 52%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>73%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 73%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>56%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 56%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 2.8 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 3.4 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 6 L7 3 L13 8 L19 2 L25 9 L31 4 L35 7" stroke="#f59e0b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">138ms</strong></span>
+<span>联通 <strong class="text-on-surface">142ms</strong></span>
+<span>移动 <strong class="text-on-surface">156ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-1.5 font-mono-xs text-mono-xs">
+<span>154.17.229.81</span>
+<span class="px-1 py-0.2 rounded bg-surface-container-high text-on-surface-variant text-[10px]">v6</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="ddns-switch w-8 h-4 rounded-full bg-primary p-0.5 flex items-center justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-lowest border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-[#f59e0b]"></span>
+                      us2.example.com
+                      <span class="ml-0.5 px-1 rounded bg-[#fef3c7] text-[#b45309] border border-[#fcd34d] text-[10px]">已漂移</span>
+</span>
+<button class="sync-ddns-btn w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="立即同步 DDNS">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+</button>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 4 (Online - SG, DDNS OFF) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="SG" data-search="SG-DO-Edge 128.199.114.9">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇸🇬</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">memory</span>
+<span class="font-semibold text-on-surface">SG-DO-Edge</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>9%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 9%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>28%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 28%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>22%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 22%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 1.1 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 1.4 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 8 L7 7 L13 6 L19 8 L25 5 L31 6 L35 5" stroke="#10b981" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">72ms</strong></span>
+<span>联通 <strong class="text-on-surface">78ms</strong></span>
+<span>移动 <strong class="text-on-surface">69ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap font-mono-xs text-mono-xs">128.199.114.9</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="false" class="ddns-switch w-8 h-4 rounded-full bg-surface-container-highest p-0.5 flex items-center justify-start transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-surface-container-lowest"></span>
+</button>
+<span class="font-label-xs text-label-xs text-on-surface-variant">未绑定</span>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 5 (Online - JP) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="JP" data-search="JP-Osaka-BGP 104.194.210.33 jp2.example.com">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇯🇵</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">deployed_code</span>
+<span class="font-semibold text-on-surface">JP-Osaka-BGP</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>26%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 26%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>49%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 49%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>39%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 39%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 0.9 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 0.9 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 7 L7 5 L13 7 L19 6 L25 8 L31 5 L35 6" stroke="#10b981" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">54ms</strong></span>
+<span>联通 <strong class="text-on-surface">58ms</strong></span>
+<span>移动 <strong class="text-on-surface">64ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap font-mono-xs text-mono-xs">104.194.210.33</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="ddns-switch w-8 h-4 rounded-full bg-primary p-0.5 flex items-center justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-lowest border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                      jp2.example.com
+                    </span>
+<button class="sync-ddns-btn w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="立即同步 DDNS">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+</button>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 6 (Online - US, DDNS OFF) -->
+<tr class="transition-colors bg-[#f2fbf6] hover:bg-[#e4f6ec]" data-region="US" data-search="US-SJ-Backup 192.3.184.72">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇺🇸</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">terminal</span>
+<span class="font-semibold text-on-surface">US-SJ-Backup</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>14%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 14%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>35%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 35%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>67%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary rounded-full" style="width: 67%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="text-tertiary font-mono-xs text-mono-xs">↑ 0.1 MB/s</div>
+<div class="text-primary font-mono-xs text-mono-xs">↓ 0.2 MB/s</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2 font-mono-xs text-mono-xs text-on-surface-variant"><svg class="shrink-0" fill="none" height="12" viewbox="0 0 36 12" width="36"><path d="M1 5 L7 9 L13 4 L19 8 L25 3 L31 7 L35 6" stroke="#f59e0b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"></path></svg>
+<span>电信 <strong class="text-on-surface">149ms</strong></span>
+<span>联通 <strong class="text-on-surface">155ms</strong></span>
+<span>移动 <strong class="text-on-surface">168ms</strong></span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap font-mono-xs text-mono-xs">192.3.184.72</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="false" class="ddns-switch w-8 h-4 rounded-full bg-surface-container-highest p-0.5 flex items-center justify-start transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-surface-container-lowest"></span>
+</button>
+<span class="font-label-xs text-label-xs text-on-surface-variant">未绑定</span>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/60 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+<!-- Row 7 (Offline - HK) -->
+<tr class="transition-colors bg-[#fef0f2] hover:bg-[#fce2e6]" data-region="HK" data-search="HK-CMI-Test 198.51.100.24 hk-test.example.com">
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<span class="text-[14px]">🇭🇰</span>
+<span class="material-symbols-outlined text-[15px] text-error">dns</span>
+<span class="font-semibold text-on-surface">HK-CMI-Test</span>
+<span class="px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-label-xs text-label-xs">离线</span>
+</div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 text-on-surface-variant">--</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 text-on-surface-variant">--</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30">
+<div class="flex items-center justify-between mb-1"><span>44%</span></div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-secondary rounded-full" style="width: 44%"></div></div>
+</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 text-on-surface-variant">--</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 text-error font-label-xs text-label-xs">超时</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap font-mono-xs text-mono-xs text-on-surface-variant">198.51.100.24</td>
+<td class="py-2.5 px-3 border-r border-outline-variant/30 whitespace-nowrap">
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="ddns-switch w-8 h-4 rounded-full bg-primary p-0.5 flex items-center justify-end transition-colors" type="button">
+<span class="w-3 h-3 rounded-full bg-on-primary"></span>
+</button>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface-variant">
+                      hk-test.example.com
+                    </span>
+<button class="sync-ddns-btn w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="立即同步 DDNS">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+</button>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-1">
+<button class="copy-cmd-btn w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="复制接入命令"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="编辑节点"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+<button class="w-7 h-7 rounded-md hover:bg-error-container/80 flex items-center justify-center text-on-surface-variant hover:text-error" title="删除节点"><span class="material-symbols-outlined text-[15px]">delete</span></button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+<!-- Toast Notification -->
+<div class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 px-3.5 py-2 rounded-lg bg-inverse-surface text-inverse-on-surface font-table-cell text-table-cell shadow-sm" id="toast">
+<span class="material-symbols-outlined text-[16px] text-inverse-primary">check_circle</span>
+<span id="toastMsg">操作成功</span>
+</div>
+<script>
+    // Region filter chips
+    const regionChips = document.querySelectorAll('.region-chip');
+    const searchInput = document.getElementById('serverSearch');
+    const rows = document.querySelectorAll('#serverTableBody tr');
+    let activeRegion = 'all';
+
+    function filterTable() {
+      const q = searchInput.value.trim().toLowerCase();
+      rows.forEach(row => {
+        const regionMatch = activeRegion === 'all' || row.dataset.region === activeRegion;
+        const searchMatch = !q || row.dataset.search.toLowerCase().includes(q);
+        row.style.display = (regionMatch && searchMatch) ? '' : 'none';
+      });
+    }
+
+    regionChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        activeRegion = chip.dataset.region;
+        regionChips.forEach(c => {
+          c.classList.remove('bg-primary-fixed/50', 'text-on-primary-fixed-variant', 'font-semibold');
+          c.classList.add('text-on-surface-variant');
+        });
+        chip.classList.add('bg-primary-fixed/50', 'text-on-primary-fixed-variant', 'font-semibold');
+        chip.classList.remove('text-on-surface-variant');
+        filterTable();
+      });
+    });
+
+    searchInput.addEventListener('input', filterTable);
+
+    // DDNS Switch toggle
+    document.querySelectorAll('.ddns-switch').forEach(sw => {
+      sw.addEventListener('click', () => {
+        const isOn = sw.getAttribute('aria-pressed') === 'true';
+        sw.setAttribute('aria-pressed', String(!isOn));
+        if (isOn) {
+          sw.classList.remove('bg-primary', 'justify-end');
+          sw.classList.add('bg-surface-container-highest', 'justify-start');
+          sw.querySelector('span').classList.remove('bg-on-primary');
+          sw.querySelector('span').classList.add('bg-surface-container-lowest');
+        } else {
+          sw.classList.add('bg-primary', 'justify-end');
+          sw.classList.remove('bg-surface-container-highest', 'justify-start');
+          sw.querySelector('span').classList.add('bg-on-primary');
+          sw.querySelector('span').classList.remove('bg-surface-container-lowest');
+        }
+      });
+    });
+
+    // Toast helper
+    const toast = document.getElementById('toast');
+    const toastMsg = document.getElementById('toastMsg');
+    function showToast(msg) {
+      toastMsg.textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2000);
+    }
+
+    document.querySelectorAll('.sync-ddns-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const icon = btn.querySelector('.material-symbols-outlined');
+        icon.classList.add('animate-spin');
+        setTimeout(() => {
+          icon.classList.remove('animate-spin');
+          showToast('DDNS 记录已同步');
+        }, 600);
+      });
+    });
+
+    document.querySelectorAll('.copy-cmd-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        showToast('已复制一键接入命令');
+      });
+    });
+  </script>
+</body></html>

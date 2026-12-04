@@ -1,0 +1,107 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, ref, watch } from 'vue'
+import { showAdminToast } from '../../composables/useAdminSession.js'
+import { adminPost, copyTextToClipboard } from '../../utils/adminApi.js'
+import { getApiBaseByIndex } from '../../utils/config.js'
+import { t } from '../../utils/i18n.js'
+import { buildUninstallCommand } from '../../utils/installCommand.js'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  server: { type: Object, default: null },
+  apiIndex: { type: Number, default: 0 }
+})
+
+const emit = defineEmits(['close', 'deleted'])
+
+const targetOs = ref('linux')
+const deleting = ref(false)
+const copied = ref(false)
+const errorMsg = ref('')
+
+watch(() => props.open, (isOpen) => {
+  if (!isOpen) return
+  targetOs.value = 'linux'
+  copied.value = false
+  errorMsg.value = ''
+})
+
+const uninstallCommand = computed(() => buildUninstallCommand({
+  host: getApiBaseByIndex(props.apiIndex),
+  targetOs: targetOs.value,
+  version: 'go'
+}))
+
+const copyUninstall = async () => {
+  if (await copyTextToClipboard(uninstallCommand.value)) {
+    copied.value = true
+    setTimeout(() => { copied.value = false }, 1600)
+  }
+}
+
+const confirmDelete = async () => {
+  if (!props.server || deleting.value) return
+  deleting.value = true
+  errorMsg.value = ''
+  try {
+    const res = await adminPost({ action: 'delete', id: props.server.id }, props.apiIndex)
+    if (res.error) {
+      errorMsg.value = res.error
+      return
+    }
+    showAdminToast(`${props.server.name} ${t('deleteBtn')} ✓`, 'success')
+    emit('deleted', props.server.id)
+    emit('close')
+  } finally {
+    deleting.value = false
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div v-if="open && server" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
+      <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl">
+        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+          <h3 class="text-sm font-bold text-rose-600 dark:text-rose-400">{{ t('deleteServerTitle') }} · {{ server.name }}</h3>
+          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
+            <Icon icon="tabler:x" width="16" height="16" />
+          </button>
+        </div>
+
+        <div class="space-y-4 px-5 py-4 text-xs">
+          <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-rose-600 dark:text-rose-300">
+            {{ t('deleteServerWarn') }}
+          </div>
+
+          <div>
+            <div class="mb-1.5 flex items-center justify-between">
+              <label class="font-medium text-muted-foreground">{{ t('uninstallCmdLabel') }}</label>
+              <select v-model="targetOs" class="h-7 rounded-md border border-input bg-background px-2 text-[11px] text-foreground">
+                <option value="linux">Linux</option>
+                <option value="mac">macOS</option>
+                <option value="windows">Windows</option>
+              </select>
+            </div>
+            <div class="relative">
+              <pre class="overflow-x-auto rounded-lg border border-border bg-muted/50 p-2.5 pr-16 font-mono text-[11px] text-foreground">{{ uninstallCommand }}</pre>
+              <button type="button" class="absolute right-2 top-2 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] hover:bg-muted" @click="copyUninstall">
+                {{ copied ? t('copiedBtn') : t('copyBtn') }}
+              </button>
+            </div>
+          </div>
+
+          <p v-if="errorMsg" class="text-rose-500">{{ errorMsg }}</p>
+        </div>
+
+        <div class="flex justify-end gap-2 border-t border-border/70 px-5 py-3">
+          <button type="button" class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted" @click="emit('close')">{{ t('cancelBtn') }}</button>
+          <button type="button" :disabled="deleting" class="h-8 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50" @click="confirmDelete">
+            {{ deleting ? '...' : t('confirmDeleteBtn') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

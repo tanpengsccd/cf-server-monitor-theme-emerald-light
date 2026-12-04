@@ -1,0 +1,95 @@
+import { computed, ref, watch } from 'vue'
+import { STORAGE } from '../utils/constants.js'
+
+const readBool = (key, fallback = false) => {
+  try {
+    const v = localStorage.getItem(key)
+    if (v === null) return fallback
+    return v === '1' || v === 'true'
+  } catch {
+    return fallback
+  }
+}
+
+const writeBool = (key, value) => {
+  try {
+    localStorage.setItem(key, value ? '1' : '0')
+  } catch {}
+}
+
+// Default: desktop left sidebar starts collapsed (60px minimalist icon rail) per Stitch design & user preference
+const sidebarExpanded = ref(readBool(STORAGE.ADMIN_SIDEBAR_EXPANDED, false))
+const mobileSidebarOpen = ref(false)
+const visitorPreviewMode = ref(false)
+
+// Active Admin Navigation State
+const activeAdminTab = ref('servers') // 'servers' | 'settings' | 'apiMcp' | 'database' | 'themeStore'
+const activeSettingsSection = ref('display') // 'display' | 'notifications' | 'cloudflare' | 'security' | 'ping'
+const settingsGroupExpanded = ref(true)
+const selectedApiIndex = ref(0)
+
+// Shared live summary for sidebar pills & cross-component sync
+const adminFleetCounts = ref({ online: 0, total: 0 })
+const adminGlobalDdnsEnabled = ref(false)
+const toastState = ref({ message: '', type: 'success', id: 0 })
+let toastTimer = null
+
+watch(sidebarExpanded, (val) => {
+  writeBool(STORAGE.ADMIN_SIDEBAR_EXPANDED, val)
+})
+
+export const showAdminToast = (message, type = 'success', durationMs = 3600) => {
+  if (!message) return
+  if (toastTimer) clearTimeout(toastTimer)
+  toastState.value = { message: String(message), type, id: Date.now() }
+  toastTimer = setTimeout(() => {
+    toastState.value = { message: '', type: 'success', id: 0 }
+  }, durationMs)
+}
+
+export const useAdminSession = () => {
+  const toggleSidebarExpanded = () => {
+    sidebarExpanded.value = !sidebarExpanded.value
+  }
+
+  const navigateAdmin = (tab, settingsSection = '') => {
+    activeAdminTab.value = tab
+    if (tab === 'settings') {
+      settingsGroupExpanded.value = true
+      if (settingsSection) {
+        activeSettingsSection.value = settingsSection
+      }
+    }
+    mobileSidebarOpen.value = false
+  }
+
+  const toggleVisitorPreview = () => {
+    visitorPreviewMode.value = !visitorPreviewMode.value
+    mobileSidebarOpen.value = false
+  }
+
+  const setFleetCounts = ({ online = 0, total = 0 } = {}) => {
+    adminFleetCounts.value = { online: Number(online) || 0, total: Number(total) || 0 }
+  }
+
+  const isSidebarRail = computed(() => !sidebarExpanded.value)
+
+  return {
+    sidebarExpanded,
+    isSidebarRail,
+    mobileSidebarOpen,
+    visitorPreviewMode,
+    activeAdminTab,
+    activeSettingsSection,
+    settingsGroupExpanded,
+    selectedApiIndex,
+    adminFleetCounts,
+    adminGlobalDdnsEnabled,
+    toastState,
+    toggleSidebarExpanded,
+    navigateAdmin,
+    toggleVisitorPreview,
+    setFleetCounts,
+    showAdminToast
+  }
+}

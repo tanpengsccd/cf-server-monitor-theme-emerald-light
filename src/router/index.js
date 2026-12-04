@@ -1,11 +1,24 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
 /**
- * Route contract strictly per theme-ai-prompt.md:
- * - Home:   /#/
- * - Detail: /#/server/:id
- * - NO admin route inside third-party theme (admin entry always jumps to /admin#/admin).
+ * Gen-2 entry normalization:
+ * If loaded at /admin (via Worker serving admin.html), normalize URL hash to #/admin
+ * while preserving query params such as ?edit=<serverId>&apiIndex=<n>&tab=<tab>.
  */
+function normalizeAdminEntryUrl() {
+  if (typeof window === 'undefined') return
+  const { pathname, search, hash } = window.location
+  if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return
+  const match = /^#\/?admin(\?.*)?$/.exec(hash || '')
+  const suffix = match?.[1] || search || ''
+  const target = `/admin#/admin${suffix}`
+  if (target !== `${pathname}${search}${hash}`) {
+    window.history.replaceState(null, '', target)
+  }
+}
+
+normalizeAdminEntryUrl()
+
 const routes = [
   {
     path: '/',
@@ -16,6 +29,11 @@ const routes = [
     path: '/server/:id',
     name: 'server-detail',
     component: () => import('../views/ServerDetail.vue')
+  },
+  {
+    path: '/admin',
+    name: 'admin',
+    component: () => import('../views/AdminConsole.vue')
   },
   {
     path: '/:pathMatch(.*)*',

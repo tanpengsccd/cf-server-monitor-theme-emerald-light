@@ -1,9 +1,10 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useAdminSession } from '../composables/useAdminSession.js'
 import { useTheme } from '../composables/useTheme.js'
-import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { currentLang, t, toggleLanguage } from '../utils/i18n.js'
 import PerformancePopover from './PerformancePopover.vue'
 import ThemeOptionsModal from './ThemeOptionsModal.vue'
@@ -11,14 +12,24 @@ import ThemeOptionsModal from './ThemeOptionsModal.vue'
 const props = defineProps({
   siteTitle: { type: String, default: 'CF Server Monitor' },
   isLoggedIn: { type: Boolean, default: false },
-  wsStatus: { type: String, default: 'disconnected' }
+  wsStatus: { type: String, default: 'disconnected' },
+  showAdminChrome: { type: Boolean, default: false }
 })
 
 const router = useRouter()
+const route = useRoute()
 const { themeMode, cycleThemeMode } = useTheme()
+const {
+  mobileSidebarOpen,
+  visitorPreviewMode,
+  activeAdminTab,
+  activeSettingsSection,
+  toggleVisitorPreview,
+  navigateAdmin
+} = useAdminSession()
+
 const showThemeOptions = ref(false)
 const faviconSrc = computed(() => getBackendStaticAssetUrl('favicon.ico', 0))
-const adminUrl = computed(() => buildAdminEntryUrl({ apiIndex: 0 }))
 
 const themeIcon = computed(() => {
   if (themeMode.value === 'light') return 'tabler:sun'
@@ -38,30 +49,101 @@ const wsBadge = computed(() => {
   if (props.wsStatus === 'reconnecting') return { label: t('wsReconnecting'), cls: 'bg-amber-500' }
   return { label: t('wsDisconnected'), cls: 'bg-rose-500' }
 })
+
+const settingsSectionLabel = computed(() => {
+  const map = {
+    display: t('navSettingsDisplay'),
+    notifications: t('navSettingsNotifications'),
+    cloudflare: t('navSettingsCloudflare'),
+    security: t('navSettingsSecurity'),
+    ping: t('navSettingsPing')
+  }
+  return map[activeSettingsSection.value] || t('navSettingsDisplay')
+})
+
+const adminBreadcrumb = computed(() => {
+  if (!props.showAdminChrome || route.path !== '/admin') return ''
+  if (activeAdminTab.value === 'settings') return `${t('navSettings')} / ${settingsSectionLabel.value}`
+  if (activeAdminTab.value === 'apiMcp') return t('navApiMcp')
+  if (activeAdminTab.value === 'database') return t('navDatabase')
+  if (activeAdminTab.value === 'themeStore') return t('navThemeStore')
+  return ''
+})
+
+const handleLogoClick = () => {
+  if (props.isLoggedIn) {
+    navigateAdmin('servers')
+  }
+  router.push('/')
+}
+
+const handleOpenAdmin = () => {
+  if (props.isLoggedIn && visitorPreviewMode.value) {
+    visitorPreviewMode.value = false
+  }
+  if (route.path !== '/admin') {
+    router.push('/admin')
+  }
+}
 </script>
 
 <template>
-  <header class="emerald-header-blur sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
+  <header class="emerald-header-blur sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur-md">
     <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-3 px-4">
-      <button
-        type="button"
-        class="flex min-w-0 items-center gap-2.5 text-left"
-        @click="router.push('/')"
-      >
-        <img
-          :src="faviconSrc"
-          :alt="siteTitle"
-          class="size-7 shrink-0 rounded-md"
-          @error="e => { e.target.style.display = 'none' }"
+      <div class="flex min-w-0 items-center gap-2">
+        <!-- Mobile Sidebar Trigger (logged-in Admin Mode only) -->
+        <button
+          v-if="showAdminChrome"
+          type="button"
+          class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
+          :aria-label="t('sidebarExpand')"
+          @click="mobileSidebarOpen = true"
         >
-        <span class="truncate text-base font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
-        <span class="hidden items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
-          <span class="size-1.5 rounded-full" :class="wsBadge.cls" />
-          <span>{{ wsBadge.label }}</span>
-        </span>
-      </button>
+          <Icon icon="tabler:menu-2" width="18" height="18" />
+        </button>
+
+        <button
+          type="button"
+          class="flex min-w-0 items-center gap-2.5 text-left"
+          @click="handleLogoClick"
+        >
+          <img
+            v-if="!showAdminChrome"
+            :src="faviconSrc"
+            :alt="siteTitle"
+            class="size-7 shrink-0 rounded-md"
+            @error="e => { e.target.style.display = 'none' }"
+          >
+          <span class="truncate text-base font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
+          <span
+            v-if="adminBreadcrumb"
+            class="hidden truncate text-xs font-medium text-muted-foreground sm:inline"
+          >
+            / {{ adminBreadcrumb }}
+          </span>
+          <span class="hidden items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+            <span class="size-1.5 rounded-full" :class="wsBadge.cls" />
+            <span>{{ wsBadge.label }}</span>
+          </span>
+        </button>
+      </div>
 
       <div class="flex shrink-0 items-center gap-1">
+        <!-- Visitor Preview / Exit Preview Toggle (logged-in admins only) -->
+        <button
+          v-if="isLoggedIn"
+          type="button"
+          class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          :class="visitorPreviewMode
+            ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+            : 'border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'"
+          :title="visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview')"
+          @click="toggleVisitorPreview"
+        >
+          <Icon :icon="visitorPreviewMode ? 'tabler:layout-dashboard' : 'tabler:eye'" width="15" height="15" />
+          <span class="hidden sm:inline">{{ visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview') }}</span>
+        </button>
+
         <!-- Local Browser Performance Switches -->
         <PerformancePopover />
 
@@ -69,12 +151,12 @@ const wsBadge = computed(() => {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('themeOptionsTitle')"
           @click="showThemeOptions = true"
         >
           <Icon icon="tabler:palette" width="16" height="16" />
-          <span class="hidden lg:inline">{{ t('themeOptionsTitle') }}</span>
+          <span class="hidden xl:inline">{{ t('themeOptionsTitle') }}</span>
         </button>
 
         <!-- Language toggle -->
@@ -98,15 +180,17 @@ const wsBadge = computed(() => {
           <Icon :icon="themeIcon" width="17" height="17" />
         </button>
 
-        <!-- Admin Panel Entry: STRICTLY jumps to /admin#/admin -->
-        <a
-          :href="adminUrl"
+        <!-- In-SPA Admin Login / Console Entry (shown when not logged in) -->
+        <button
+          v-if="!isLoggedIn"
+          type="button"
           class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('adminPanel')"
           :aria-label="t('adminPanel')"
+          @click="handleOpenAdmin"
         >
           <Icon icon="tabler:settings" width="17" height="17" />
-        </a>
+        </button>
       </div>
     </div>
 

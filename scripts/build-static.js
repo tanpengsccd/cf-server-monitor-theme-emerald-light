@@ -136,10 +136,14 @@ if (backgroundImage || backgroundImageMobile) {
 
 fs.writeFileSync(indexPath, html, 'utf8')
 
-// Enforce strict output contract: only index.html and assets/
+// Gen-2 theme contract: emit admin.html sharing the exact same hashed assets/ bundle
+const adminHtml = injectMeta(injectMeta(html, 'cfsm-theme-gen', '2'), 'cfsm-admin-entry', '1')
+fs.writeFileSync(path.join(distDir, 'admin.html'), adminHtml, 'utf8')
+
+// Enforce strict Gen-2 output contract: index.html, admin.html, and assets/
 const entries = fs.readdirSync(distDir).sort()
-const unexpected = entries.filter(name => name !== 'index.html' && name !== 'assets')
+const unexpected = entries.filter(name => name !== 'index.html' && name !== 'admin.html' && name !== 'assets')
 if (unexpected.length > 0) {
   throw new Error(`Unexpected build artifacts in dist/: ${unexpected.join(', ')}`)
 }
-console.log('[build:static] Verified dist/ contents:', entries)
+console.log('[build:static] Verified Gen-2 dist/ contents:', entries)

@@ -1,0 +1,74 @@
+{
+  "projectId": "9512790511615088068",
+  "title": "CFSM Emerald Light Gen-2 Admin",
+  "lastSyncTime": "2026-12-04T08:27:00Z",
+  "designSystem": {
+    "assetId": "9059546416084551367",
+    "name": "assets/9059546416084551367",
+    "displayName": "CFSM Emerald Light Gen-2",
+    "colorMode": "LIGHT",
+    "primaryColor": "#059669",
+    "secondaryColor": "#eef0f4",
+    "tertiaryColor": "#0284c7",
+    "backgroundColor": "#fbfcfd",
+    "fontFamily": "GEIST",
+    "roundness": "ROUND_EIGHT"
+  },
+  "darkDesignSystem": {
+    "assetId": "3306314544974860980",
+    "name": "assets/3306314544974860980",
+    "displayName": "Emerald Light Gen-2 (Dark)",
+    "colorMode": "DARK",
+    "primaryColor": "#10b981",
+    "secondaryColor": "#1e2430",
+    "tertiaryColor": "#38bdf8",
+    "backgroundColor": "#090c12",
+    "fontFamily": "GEIST",
+    "roundness": "ROUND_EIGHT"
+  },
+  "screens": [
+    {
+      "slug": "admin-servers-rail",
+      "screenId": "be5c4ac30af34ed7ae973fe05753a3fa",
+      "initialScreenId": "48b10890479847dfa3954b7f4321f975",
+      "title": "CF-Server-Monitor Gen-2 — Live Servers & DDNS",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "width": 2560,
+      "height": 2048,
+      "screenshotPath": ".stitch/designs/admin-servers-rail.png",
+      "htmlPath": ".stitch/designs/admin-servers-rail.html",
+      "screenshotFileName": "projects/9512790511615088068/files/43228a40c2654a0a886493415c11d8b1",
+      "htmlFileName": "projects/9512790511615088068/files/a16309aad0e0486c89ddaed202b1ee09"
+    },
+    {
+      "slug": "admin-settings-expanded",
+      "screenId": "b84231e404214912b7619db7aeb22369",
+      "title": "CF-Server-Monitor Gen-2 — Cloudflare 与 DDNS 设置",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "width": 2560,
+      "height": 2424,
+      "screenshotPath": ".stitch/designs/admin-settings-expanded.png",
+      "htmlPath": ".stitch/designs/admin-settings-expanded.html",
+      "screenshotFileName": "projects/9512790511615088068/files/cd816427b85f464aa06c44b41d2bb32e",
+      "htmlFileName": "projects/9512790511615088068/files/2876b21621d244abaf575327f4b01ef8"
+    },
+    {
+      "slug": "admin-api-mcp-console",
+      "screenId": "403e92ad549e4d7b9cfd4d1447f101e3",
+      "title": "CF-Server-Monitor Gen-2 — API / MCP 服务",
+      "deviceType": "DESKTOP",
+      "colorMode": "DARK",
+      "designSystem": "assets/3306314544974860980",
+      "width": 2560,
+      "height": 2048,
+      "screenshotPath": ".stitch/designs/admin-api-mcp-console.png",
+      "htmlPath": ".stitch/designs/admin-api-mcp-console.html",
+      "screenshotFileName": "projects/9512790511615088068/files/5f1feb1d01424b079dd83c7e9be695ce",
+      "htmlFileName": "projects/9512790511615088068/files/625cfb2cac1a4fa085fed542ebf95a9d"
+    }
+  ]
+}

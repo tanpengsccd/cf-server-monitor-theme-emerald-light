@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>API / MCP 服务 - CF-Server-Monitor Gen-2</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#10b981",
+            "background-light": "#f6f8f7",
+            "background-dark": "#10221c",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --bg-canvas: #090c12;
+      --bg-card: #121720;
+      --bg-surface: #161c27;
+      --bg-surface-high: #1e2430;
+      --border-hairline: rgba(255, 255, 255, 0.10);
+      --border-subtle: rgba(255, 255, 255, 0.06);
+      --text-primary: #f4f6f9;
+      --text-secondary: #949eb0;
+      --primary-container: #132c24;
+      --on-primary-container: #6ee7b7;
+      --error-bg: rgba(251, 113, 133, 0.08);
+      --error-border: rgba(251, 113, 133, 0.25);
+      --error-text: #fda4af;
+      --error-solid: #e11d48;
+    }
+
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Public Sans', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-feature-settings: "tnum" on, "lnum" on;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .ambient-glow {
+      background: radial-gradient(ellipse 65% 320px at 50% 0%, rgba(16, 185, 129, 0.14), transparent 70%);
+    }
+
+    .cfsm-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .cfsm-input {
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-primary);
+    }
+
+    .cfsm-input:focus {
+      border-color: #10b981;
+      outline: none;
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+    }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-primary/20 selection:text-primary">
+<!-- Ambient Top Emerald Glow -->
+<div class="fixed inset-0 pointer-events-none ambient-glow z-0"></div>
+<!-- Left Collapsible Sidebar (240px expanded) -->
+<aside class="fixed left-0 top-0 h-screen w-[240px] z-50 flex flex-col justify-between py-3 px-3 border-r border-white/10" style="background-color: var(--bg-card);">
+<div>
+<!-- Top Header Row -->
+<div class="flex items-center justify-between px-2 py-2 mb-4">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[18px]">dns</span>
+</div>
+<span class="font-display font-bold text-[15px] tracking-tight text-white">Cloudflare SM</span>
+</div>
+<button class="w-6 h-6 rounded flex items-center justify-center text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" title="收起侧边栏" type="button">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+</button>
+</div>
+<!-- Navigation List -->
+<nav class="space-y-1">
+<!-- 服务器 -->
+<a class="flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" href="#">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">dns</span>
+<span>服务器</span>
+</span>
+<span class="px-1.5 py-0.5 text-[11px] font-mono-code rounded bg-white/5 text-[#949eb0] border border-white/10">26/28</span>
+</a>
+<!-- 系统设置 (collapsed with right chevron) -->
+<a class="flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" href="#">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">settings</span>
+<span>系统设置</span>
+</span>
+<span class="material-symbols-outlined text-[16px] text-[#949eb0]/70">chevron_right</span>
+</a>
+<!-- API / MCP 服务 (ACTIVE) -->
+<a class="flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] font-semibold transition-colors" href="#" style="background-color: var(--primary-container); color: var(--on-primary-container);">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">api</span>
+<span>API / MCP 服务</span>
+</span>
+</a>
+<!-- 数据库管理 -->
+<a class="flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" href="#">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">storage</span>
+<span>数据库管理</span>
+</span>
+</a>
+<!-- 主题商店 -->
+<a class="flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" href="#">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">palette</span>
+<span>主题商店</span>
+</span>
+</a>
+</nav>
+</div>
+<!-- Bottom-pinned item -->
+<div class="pt-3 border-t border-white/10">
+<a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#949eb0] hover:text-rose-400 hover:bg-rose-500/10 transition-colors" href="#">
+<span class="material-symbols-outlined text-[18px]">logout</span>
+<span>退出登录</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace Wrapper -->
+<div class="pl-[240px] relative z-10 min-h-screen flex flex-col">
+<!-- Slim Sticky Top Glass Header (56px height) -->
+<header class="sticky top-0 h-14 z-40 px-6 flex items-center justify-between backdrop-blur-md border-b border-white/10" style="background-color: rgba(9, 12, 18, 0.78);">
+<!-- Left: Page title + live status pill -->
+<div class="flex items-center gap-3">
+<h1 class="text-[15px] font-bold tracking-tight text-white">API / MCP 服务</h1>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium border border-primary/25" style="background-color: var(--primary-container); color: var(--on-primary-container);">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+          WS 已连接
+        </span>
+</div>
+<!-- Right: Secondary outline button, language toggle, dark-mode moon toggle -->
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[#f4f6f9] border border-white/15 hover:bg-white/5 transition-colors" type="button">
+          访客预览
+        </button>
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 border border-transparent hover:border-white/10 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">translate</span>
+<span>中 / EN</span>
+</button>
+<button class="w-8 h-8 rounded-lg flex items-center justify-center text-primary bg-primary/10 border border-primary/25 hover:bg-primary/15 transition-colors" title="深色模式已启用" type="button">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Primary Content Area: Structured 4-Card Console Layout -->
+<main class="flex-1 w-full max-w-[1160px] mx-auto px-6 py-6 space-y-5">
+<!-- Card 1: 快速连接端点 (Quick Connect) -->
+<section class="cfsm-card rounded-xl p-5">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+<div>
+<h2 class="text-[15px] font-semibold text-white">快速连接与客户端配置</h2>
+<p class="text-[12.5px] text-[#949eb0] mt-0.5">支持 MCP Streamable HTTP 协议及标准 OpenAPI 3.1 REST 接入</p>
+</div>
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-semibold bg-primary text-[#090c12] hover:opacity-90 transition-opacity" onclick="copyText('{\n  &quot;mcpServers&quot;: {\n    &quot;cfsm&quot;: {\n      &quot;type&quot;: &quot;http&quot;,\n      &quot;url&quot;: &quot;https://monitor.example.com/mcp&quot;\n    }\n  }\n}', this)" type="button">
+<span class="material-symbols-outlined text-[16px]">code</span>
+<span>复制 HTTP 配置</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-[#f4f6f9] border border-white/15 hover:bg-white/5 transition-colors" onclick="copyText('npx -y @anthropic-ai/mcp-remote https://monitor.example.com/mcp', this)" type="button">
+<span class="material-symbols-outlined text-[16px]">terminal</span>
+<span>复制 stdio 桥接</span>
+</button>
+</div>
+</div>
+<!-- Two Monospaced Endpoint Copy Rows -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+<!-- MCP 服务端点 -->
+<div class="flex flex-col gap-1.5">
+<label class="text-[12px] font-medium text-[#949eb0]">MCP 服务端点</label>
+<div class="flex items-center rounded-lg cfsm-input px-3 py-2">
+<input class="w-full bg-transparent border-0 p-0 text-[13px] font-mono-code text-[#f4f6f9] focus:ring-0" readonly="" type="text" value="https://monitor.example.com/mcp"/>
+<button class="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-[11.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/10 transition-colors shrink-0" onclick="copyText('https://monitor.example.com/mcp', this)" type="button">
+<span class="material-symbols-outlined text-[14px]">content_copy</span>
+<span>复制</span>
+</button>
+</div>
+</div>
+<!-- OpenAPI 3.1 文档 -->
+<div class="flex flex-col gap-1.5">
+<label class="text-[12px] font-medium text-[#949eb0]">OpenAPI 3.1 文档</label>
+<div class="flex items-center rounded-lg cfsm-input px-3 py-2">
+<input class="w-full bg-transparent border-0 p-0 text-[13px] font-mono-code text-[#f4f6f9] focus:ring-0" readonly="" type="text" value="https://monitor.example.com/api/openapi.json"/>
+<button class="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-[11.5px] font-medium text-[#949eb0] hover:text-white hover:bg-white/10 transition-colors shrink-0" onclick="copyText('https://monitor.example.com/api/openapi.json', this)" type="button">
+<span class="material-symbols-outlined text-[14px]">content_copy</span>
+<span>复制</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Card 2: 已授权令牌与 OAuth 客户端 -->
+<section class="cfsm-card rounded-xl overflow-hidden">
+<div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<h2 class="text-[15px] font-semibold text-white">已授权令牌与 OAuth 客户端</h2>
+<span class="px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-white/5 text-[#949eb0] border border-white/10">3 个活跃凭据</span>
+</div>
+</div>
+<div class="divide-y divide-white/10">
+<!-- Row 1 -->
+<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors">
+<div class="flex items-center gap-3 min-w-[220px]">
+<span class="text-[13.5px] font-medium text-white">Claude Desktop · MCP</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">OAuth 2.1</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">完全控制</span>
+</div>
+<div class="flex items-center gap-6">
+<code class="text-[12.5px] font-mono-code text-[#949eb0] bg-white/5 px-2 py-0.5 rounded border border-white/5">oauth_c94a••••3f1e</code>
+<span class="text-[12.5px] text-[#949eb0] w-20 text-right">3 分钟前</span>
+<button class="px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#949eb0] hover:text-rose-400 hover:bg-rose-500/10 transition-colors" type="button">
+                撤销
+              </button>
+</div>
+</div>
+<!-- Row 2 (EXPANDED INLINE REVOKE CONFIRMATION STATE) -->
+<div class="bg-white/[0.015]">
+<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-[220px]">
+<span class="text-[13.5px] font-medium text-white">CI/CD 巡检脚本</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-white/5 text-[#949eb0] border border-white/10">静态 Token</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-white/5 text-[#949eb0] border border-white/10">只读</span>
+</div>
+<div class="flex items-center gap-6">
+<code class="text-[12.5px] font-mono-code text-[#949eb0] bg-white/5 px-2 py-0.5 rounded border border-white/5">cfsm_7b2e••••91d0</code>
+<span class="text-[12.5px] text-[#949eb0] w-20 text-right">1 小时前</span>
+<button class="px-2.5 py-1 rounded-lg text-[12px] font-medium text-rose-400 bg-rose-500/15 border border-rose-500/30" onclick="toggleRevokeRow()" type="button">
+                  撤销
+                </button>
+</div>
+</div>
+<!-- Inline Revoke Confirmation Strip -->
+<div class="mx-5 mb-3.5 px-4 py-2.5 rounded-lg flex flex-wrap items-center justify-between gap-3" id="revoke-confirm-strip" style="background-color: var(--error-bg); border: 1px solid var(--error-border);">
+<div class="flex items-center gap-2 text-[12.5px]" style="color: var(--error-text);">
+<span class="material-symbols-outlined text-[16px]">warning</span>
+<span>确认撤销「CI/CD 巡检脚本」？请输入管理员密码验证：</span>
+</div>
+<div class="flex items-center gap-2">
+<input class="w-40 px-2.5 py-1 rounded-lg text-[12.5px] font-mono-code cfsm-input border-rose-500/30 focus:border-rose-400" type="password" value="••••••••••••"/>
+<button class="px-3 py-1 rounded-lg text-[12px] font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors" type="button">
+                  确认撤销
+                </button>
+<button class="px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#949eb0] hover:text-white hover:bg-white/5 transition-colors" onclick="toggleRevokeRow()" type="button">
+                  取消
+                </button>
+</div>
+</div>
+</div>
+<!-- Row 3 -->
+<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors">
+<div class="flex items-center gap-3 min-w-[220px]">
+<span class="text-[13.5px] font-medium text-white">Antigravity 自动化节点</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-white/5 text-[#949eb0] border border-white/10">静态 Token</span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">完全控制</span>
+</div>
+<div class="flex items-center gap-6">
+<code class="text-[12.5px] font-mono-code text-[#949eb0] bg-white/5 px-2 py-0.5 rounded border border-white/5">cfsm_3d8f••••a402</code>
+<span class="text-[12.5px] text-[#949eb0] w-20 text-right">昨天</span>
+<button class="px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#949eb0] hover:text-rose-400 hover:bg-rose-500/10 transition-colors" type="button">
+                撤销
+              </button>
+</div>
+</div>
+</div>
+</section>
+<!-- Bottom Row: Balanced 2-Column Split (42% / 58%) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+<!-- Card 3 (Left, ~42% -> 5 cols): 签发静态 API Token -->
+<section class="lg:col-span-5 cfsm-card rounded-xl p-5">
+<h2 class="text-[15px] font-semibold text-white mb-4">签发静态 API Token</h2>
+<form class="space-y-4" onsubmit="event.preventDefault()">
+<!-- 令牌名称 -->
+<div class="space-y-1.5">
+<label class="block text-[12px] font-medium text-[#949eb0]">令牌名称</label>
+<input class="w-full px-3 py-2 rounded-lg text-[13px] cfsm-input placeholder:text-[#949eb0]/50" placeholder="例如：CI 巡检机器人" type="text"/>
+</div>
+<!-- 权限范围 (Segmented Toggle) -->
+<div class="space-y-1.5">
+<label class="block text-[12px] font-medium text-[#949eb0]">权限范围</label>
+<div class="grid grid-cols-2 p-1 rounded-lg bg-[#090c12] border border-white/10">
+<button class="py-1.5 rounded-md text-[12.5px] font-medium transition-colors bg-[#1e2430] text-white" id="scope-readonly" onclick="selectScope('readonly')" type="button">
+                  只读
+                </button>
+<button class="py-1.5 rounded-md text-[12.5px] font-medium transition-colors text-[#949eb0] hover:text-white" id="scope-full" onclick="selectScope('full')" type="button">
+                  完全控制
+                </button>
+</div>
+</div>
+<!-- 过期时间 -->
+<div class="space-y-1.5">
+<label class="block text-[12px] font-medium text-[#949eb0]">过期时间</label>
+<select class="w-full px-3 py-2 rounded-lg text-[13px] cfsm-input">
+<option value="30">30 天</option>
+<option selected="" value="90">90 天</option>
+<option value="365">365 天</option>
+<option value="never">永不过期</option>
+</select>
+</div>
+<!-- Submit Button -->
+<button class="w-full py-2.5 rounded-lg text-[13px] font-semibold bg-primary text-[#090c12] hover:opacity-90 transition-opacity" type="submit">
+              生成静态 Token
+            </button>
+<!-- Security Hint -->
+<p class="text-[11.5px] text-[#949eb0] text-center pt-0.5">
+              明文密钥仅在签发后展示一次，服务器仅存储哈希摘要
+            </p>
+</form>
+</section>
+<!-- Card 4 (Right, ~58% -> 7 cols): 近期审计日志 (Audit Log) -->
+<section class="lg:col-span-7 cfsm-card rounded-xl overflow-hidden">
+<div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+<h2 class="text-[15px] font-semibold text-white">近期审计日志 (Audit Log)</h2>
+<span class="text-[11.5px] font-mono-code text-[#949eb0]">UTC+8</span>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-white/10 text-[11.5px] font-medium text-[#949eb0] bg-white/[0.02]">
+<th class="py-2.5 px-4">时间</th>
+<th class="py-2.5 px-4">调用方</th>
+<th class="py-2.5 px-4">操作</th>
+<th class="py-2.5 px-4 text-right">状态</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-white/10 text-[12.5px]">
+<tr class="hover:bg-white/[0.02] transition-colors">
+<td class="py-3 px-4 font-mono-code text-[#949eb0] whitespace-nowrap">16:12:04</td>
+<td class="py-3 px-4 font-medium text-white whitespace-nowrap">Claude Desktop</td>
+<td class="py-3 px-4 font-mono-code text-[#f4f6f9]">cfsm_sync_ddns (jp1.example.com)</td>
+<td class="py-3 px-4 text-right whitespace-nowrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">200 成功</span>
+</td>
+</tr>
+<tr class="hover:bg-white/[0.02] transition-colors">
+<td class="py-3 px-4 font-mono-code text-[#949eb0] whitespace-nowrap">16:08:41</td>
+<td class="py-3 px-4 font-medium text-white whitespace-nowrap">CI/CD 巡检脚本</td>
+<td class="py-3 px-4 font-mono-code text-[#f4f6f9]">cfsm_list_servers</td>
+<td class="py-3 px-4 text-right whitespace-nowrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">200 成功</span>
+</td>
+</tr>
+<tr class="hover:bg-white/[0.02] transition-colors">
+<td class="py-3 px-4 font-mono-code text-[#949eb0] whitespace-nowrap">15:54:19</td>
+<td class="py-3 px-4 font-medium text-white whitespace-nowrap">Claude Desktop</td>
+<td class="py-3 px-4 font-mono-code text-[#f4f6f9]">cfsm_update_server (us2)</td>
+<td class="py-3 px-4 text-right whitespace-nowrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">200 成功</span>
+</td>
+</tr>
+<tr class="hover:bg-white/[0.02] transition-colors">
+<td class="py-3 px-4 font-mono-code text-[#949eb0] whitespace-nowrap">15:20:03</td>
+<td class="py-3 px-4 font-medium text-rose-300 whitespace-nowrap">未知来源 (198.51.100.8)</td>
+<td class="py-3 px-4 font-mono-code text-[#f4f6f9]">POST /mcp</td>
+<td class="py-3 px-4 text-right whitespace-nowrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-rose-500/10 text-rose-400 border border-rose-500/25">401 拒绝</span>
+</td>
+</tr>
+<tr class="hover:bg-white/[0.02] transition-colors">
+<td class="py-3 px-4 font-mono-code text-[#949eb0] whitespace-nowrap">14:45:12</td>
+<td class="py-3 px-4 font-medium text-white whitespace-nowrap">Antigravity 自动化节点</td>
+<td class="py-3 px-4 font-mono-code text-[#f4f6f9]">cfsm_get_overview</td>
+<td class="py-3 px-4 text-right whitespace-nowrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20">200 成功</span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+</main>
+</div>
+<script>
+    function copyText(text, btn) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text);
+      }
+      const label = btn.querySelector('span:last-child');
+      if (!label) return;
+      const original = label.textContent;
+      label.textContent = '已复制';
+      setTimeout(() => {
+        label.textContent = original;
+      }, 1400);
+    }
+
+    function toggleRevokeRow() {
+      const strip = document.getElementById('revoke-confirm-strip');
+      if (strip) {
+        strip.classList.toggle('hidden');
+      }
+    }
+
+    function selectScope(scope) {
+      const readonlyBtn = document.getElementById('scope-readonly');
+      const fullBtn = document.getElementById('scope-full');
+      if (scope === 'readonly') {
+        readonlyBtn.className = 'py-1.5 rounded-md text-[12.5px] font-medium transition-colors bg-[#1e2430] text-white';
+        fullBtn.className = 'py-1.5 rounded-md text-[12.5px] font-medium transition-colors text-[#949eb0] hover:text-white';
+      } else {
+        fullBtn.className = 'py-1.5 rounded-md text-[12.5px] font-medium transition-colors bg-[#1e2430] text-white';
+        readonlyBtn.className = 'py-1.5 rounded-md text-[12.5px] font-medium transition-colors text-[#949eb0] hover:text-white';
+      }
+    }
+  </script>
+</body></html>

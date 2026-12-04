@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Cloudflare 与 DDNS - CF-Server-Monitor</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary": "#ffffff",
+            "on-secondary-fixed-variant": "#44474a",
+            "error-container": "#ffdad6",
+            "outline-variant": "#bccac0",
+            "primary": "#006948",
+            "surface-container-highest": "#e1e3e4",
+            "background": "#f8f9fa",
+            "surface-dim": "#d9dadb",
+            "on-primary-container": "#f5fff7",
+            "surface-container-lowest": "#ffffff",
+            "on-surface": "#191c1d",
+            "on-error": "#ffffff",
+            "surface-container": "#edeeef",
+            "on-error-container": "#93000a",
+            "on-secondary": "#ffffff",
+            "on-primary-fixed": "#002114",
+            "primary-fixed": "#85f8c4",
+            "on-tertiary": "#ffffff",
+            "surface-container-low": "#f3f4f5",
+            "primary-container": "#00855d",
+            "on-background": "#191c1d",
+            "surface-variant": "#e1e3e4",
+            "secondary-container": "#dee0e4",
+            "on-secondary-container": "#606366",
+            "on-surface-variant": "#3d4a42",
+            "secondary-fixed": "#e0e2e6",
+            "surface": "#f8f9fa",
+            "on-tertiary-container": "#fdfcff",
+            "surface-bright": "#f8f9fa",
+            "on-primary-fixed-variant": "#005137",
+            "error": "#ba1a1a",
+            "outline": "#6d7a72",
+            "on-tertiary-fixed-variant": "#004b73",
+            "surface-container-high": "#e7e8e9",
+            "on-tertiary-fixed": "#001d31",
+            "tertiary-container": "#007bb9",
+            "secondary": "#5b5f62",
+            "on-secondary-fixed": "#191c1f",
+            "tertiary-fixed-dim": "#93ccff",
+            "tertiary-fixed": "#cce5ff",
+            "inverse-surface": "#2e3132",
+            "inverse-primary": "#68dba9",
+            "tertiary": "#006194",
+            "secondary-fixed-dim": "#c4c7ca",
+            "surface-tint": "#006c4a",
+            "inverse-on-surface": "#f0f1f2",
+            "primary-fixed-dim": "#68dba9"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "0.75rem",
+            "space-lg": "1rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "1.5rem",
+            "margin": "1.5rem",
+            "space-md": "0.75rem"
+          },
+          "fontFamily": {
+            "mono-xs": ["JetBrains Mono"],
+            "title-sm": ["Geist"],
+            "headline-sm": ["Geist"],
+            "display-md": ["Geist"],
+            "label-xs": ["Geist"],
+            "table-cell": ["Geist"],
+            "body-sm": ["Geist"]
+          },
+          "fontSize": {
+            "mono-xs": ["11px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "display-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-xs": ["11px", { "lineHeight": "14px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "table-cell": ["12px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "letterSpacing": "0", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .emerald-radial-glow {
+      background: radial-gradient(ellipse 60% 35% at 50% 0%, rgba(0, 105, 72, 0.06) 0%, rgba(248, 249, 250, 0) 100%);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface antialiased min-h-screen flex">
+<aside class="fixed left-0 top-0 h-screen w-[240px] z-50 bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between py-3 px-3 transition-all duration-200">
+<div class="flex flex-col gap-4">
+<div class="flex items-center justify-between px-2 h-10">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[18px]" data-icon="monitoring">monitoring</span>
+</div>
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Cloudflare SM</span>
+</div>
+<button class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" title="收起侧边栏" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="chevron_left">chevron_left</span>
+</button>
+</div>
+<nav class="flex flex-col gap-1">
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[19px]" data-icon="dns">dns</span>
+<span class="font-title-sm text-title-sm font-medium">服务器</span>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed/50 text-primary font-mono-xs text-mono-xs">26/28</span>
+</a>
+<div class="flex flex-col gap-0.5">
+<button class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface hover:bg-surface-container transition-colors duration-150 w-full text-left" type="button">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[19px] text-primary" data-icon="settings">settings</span>
+<span class="font-title-sm text-title-sm font-semibold">系统设置</span>
+</div>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant" data-icon="expand_more">expand_more</span>
+</button>
+<div class="flex flex-col gap-0.5 pl-4 mt-0.5 border-l border-outline-variant/60 ml-4">
+<a class="px-3 py-1.5 rounded-lg font-body-sm text-body-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+              外观与显示
+            </a>
+<a class="px-3 py-1.5 rounded-lg font-body-sm text-body-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+              通知与告警
+            </a>
+<a class="px-3 py-1.5 rounded-lg font-body-sm text-body-sm bg-primary-fixed/40 text-primary font-semibold transition-colors duration-150" href="#">
+              Cloudflare 与 DDNS
+            </a>
+<a class="px-3 py-1.5 rounded-lg font-body-sm text-body-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+              安全与登录
+            </a>
+<a class="px-3 py-1.5 rounded-lg font-body-sm text-body-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+              测速节点
+            </a>
+</div>
+</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]" data-icon="api">api</span>
+<span class="font-title-sm text-title-sm font-medium">API / MCP 服务</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]" data-icon="storage">storage</span>
+<span class="font-title-sm text-title-sm font-medium">数据库管理</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]" data-icon="palette">palette</span>
+<span class="font-title-sm text-title-sm font-medium">主题商店</span>
+</a>
+</nav>
+</div>
+<div class="pt-3 border-t border-outline-variant/60">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-error-container/40 hover:text-error transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]" data-icon="logout">logout</span>
+<span class="font-title-sm text-title-sm font-medium">退出登录</span>
+</a>
+</div>
+</aside>
+<div class="flex-1 ml-[240px] min-h-screen flex flex-col emerald-radial-glow">
+<header class="sticky top-0 w-full h-14 z-40 bg-surface-container-lowest/80 backdrop-blur-md border-b border-outline-variant flex justify-between items-center px-6">
+<div class="flex items-center gap-3">
+<nav class="flex items-center gap-2 font-body-sm text-body-sm">
+<span class="text-on-surface-variant">系统设置</span>
+<span class="text-outline-variant">/</span>
+<span class="text-on-surface font-semibold">Cloudflare 与 DDNS</span>
+</nav>
+<div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-fixed/40 border border-primary/20">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+<span class="font-label-xs text-label-xs text-primary">WS 已连接</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-label-xs text-label-xs hover:bg-surface-container transition-colors duration-150 flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant" data-icon="visibility">visibility</span>
+<span>访客预览</span>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container hover:text-on-surface font-label-xs text-label-xs transition-colors duration-150 flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[15px]" data-icon="translate">translate</span>
+<span>中 / EN</span>
+</button>
+<button aria-label="切换主题" class="w-8 h-8 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined text-[17px]" data-icon="dark_mode">dark_mode</span>
+</button>
+</div>
+</header>
+<main class="flex-1 w-full max-w-[880px] mx-auto px-6 py-8 flex flex-col gap-5">
+<div class="flex flex-col gap-1">
+<h1 class="font-display-md text-display-md text-on-surface">Cloudflare 与 DDNS</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant">配置 Cloudflare D1 配额查询凭据与全局 DNS 自动更新策略</p>
+</div>
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 flex flex-col gap-5">
+<div class="flex flex-col gap-1 border-b border-outline-variant/50 pb-4">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Cloudflare D1 配额查询</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">用于实时读取当前 Cloudflare 账户下的 Workers 与 D1 读写配额用量</p>
+</div>
+<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-title-sm text-title-sm text-on-surface" for="cf-account-id">Cloudflare Account ID</label>
+<input class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-low/50 text-on-surface font-mono-xs text-mono-xs focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="cf-account-id" type="text" value="a4f9c2e18b7d403291f0e6c5a2b8d410"/>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="font-title-sm text-title-sm text-on-surface" for="cf-api-token">Cloudflare API Token</label>
+<div class="relative flex items-center">
+<input class="w-full pl-3 pr-10 py-2 rounded-lg border border-outline-variant bg-surface-container-low/50 text-on-surface font-mono-xs text-mono-xs focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="cf-api-token" type="password" value="cf_live_token_secret_key_9f4a"/>
+<button class="absolute right-2.5 text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center" onclick="togglePassword('cf-api-token', this)" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="visibility">visibility</span>
+</button>
+</div>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+<div class="flex items-center gap-3">
+<button class="px-3.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-title-sm text-title-sm hover:bg-surface-container transition-colors duration-150 flex items-center gap-1.5" id="btn-query-quota" onclick="simulateQuotaQuery()" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="query_stats">query_stats</span>
+<span>查询配额</span>
+</button>
+<div class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant/60 font-mono-xs text-mono-xs text-on-surface-variant flex items-center gap-2" id="quota-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span>D1 读取: 14.2k / 5M · 写入: 820 / 100k</span>
+</div>
+</div>
+</div>
+</section>
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 flex flex-col gap-5">
+<div class="flex flex-col gap-1 border-b border-outline-variant/50 pb-4">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Cloudflare DNS 自动更新（全局配置）</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">当监控节点上报公网 IP 变更时，自动更新对应 Cloudflare DNS A / AAAA 记录</p>
+</div>
+<div class="flex flex-col divide-y divide-outline-variant/50">
+<div class="flex items-center justify-between py-3 first:pt-0">
+<div class="flex flex-col gap-0.5 pr-4">
+<span class="font-title-sm text-title-sm text-on-surface">启用全局 DNS 自动更新</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">允许系统在检测到节点 IP 变化时自动触发 Cloudflare API 同步</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-200 ease-in-out focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-on-primary shadow-sm transition duration-200 ease-in-out translate-x-4"></span>
+</button>
+</div>
+<div class="flex items-center justify-between py-3">
+<div class="flex flex-col gap-0.5 pr-4">
+<span class="font-title-sm text-title-sm text-on-surface">DNS 更新变动通知</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">当记录同步成功或出现漂移异常时推送通知</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-200 ease-in-out focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-on-primary shadow-sm transition duration-200 ease-in-out translate-x-4"></span>
+</button>
+</div>
+</div>
+<div class="flex items-start gap-2.5 pt-1">
+<input checked="" class="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary" id="reuse-token" type="checkbox"/>
+<div class="flex flex-col gap-0.5">
+<label class="font-title-sm text-title-sm text-on-surface cursor-pointer" for="reuse-token">复用上方 Cloudflare API Token</label>
+<span class="font-body-sm text-body-sm text-on-surface-variant">如需最小权限隔离，取消勾选并在下方配置仅含 DNS Edit 权限的专用 Token</span>
+</div>
+</div>
+<div class="flex flex-col gap-4 pt-1">
+<div class="flex flex-col gap-1.5">
+<label class="font-title-sm text-title-sm text-on-surface" for="dns-api-token">专用 DNS API Token（可选）</label>
+<div class="relative flex items-center">
+<input class="w-full pl-3 pr-10 py-2 rounded-lg border border-outline-variant bg-surface-container-low/50 text-on-surface placeholder:text-on-surface-variant/60 font-mono-xs text-mono-xs focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="dns-api-token" placeholder="留空则默认复用上方 Cloudflare Token" type="password"/>
+<button class="absolute right-2.5 text-on-surface-variant hover:text-on-surface transition-colors flex items-center justify-center" onclick="togglePassword('dns-api-token', this)" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="visibility">visibility</span>
+</button>
+</div>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="font-title-sm text-title-sm text-on-surface" for="default-zone-id">默认 Zone ID（可选）</label>
+<input class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-low/50 text-on-surface font-mono-xs text-mono-xs focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="default-zone-id" type="text" value="023e105f4ecef8ad9ca31a8372d0c353"/>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-3 pt-1">
+<button class="px-3.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-title-sm text-title-sm hover:bg-surface-container transition-colors duration-150 flex items-center gap-1.5" id="btn-test-dns" onclick="simulateDnsTest()" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="network_check">network_check</span>
+<span>测试 DNS 连接</span>
+</button>
+<div class="flex items-center gap-1.5 font-body-sm text-body-sm text-primary" id="dns-status">
+<span class="material-symbols-outlined text-[16px]" data-icon="check_circle">check_circle</span>
+<span>连接正常 · 2 分钟前验证</span>
+</div>
+</div>
+<div class="mt-2 rounded-lg bg-primary-fixed/25 border border-primary/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary shrink-0" data-icon="info">info</span>
+<span class="font-body-sm text-body-sm text-on-primary-fixed-variant">各节点独立的 DDNS 开关与域名绑定已整合至「服务器」管理页</span>
+</div>
+<a class="font-title-sm text-title-sm text-primary hover:text-primary-container transition-colors whitespace-nowrap" href="#">
+            前往服务器管理 →
+          </a>
+</div>
+</section>
+</main>
+<footer class="sticky bottom-0 z-30 w-full bg-surface-container-lowest/85 backdrop-blur-md border-t border-outline-variant px-6 py-3">
+<div class="max-w-[880px] mx-auto flex items-center justify-between gap-4">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">存在未保存的配置更改 · 保存后立即同步至 Worker</span>
+</div>
+<div class="flex items-center gap-2.5">
+<button class="px-4 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface font-title-sm text-title-sm transition-colors duration-150" type="button">
+            放弃更改
+          </button>
+<button class="px-4 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-title-sm text-title-sm transition-colors duration-150" type="button">
+            保存所有设置
+          </button>
+</div>
+</div>
+</footer>
+</div>
+<script>
+    function togglePassword(inputId, btn) {
+      const input = document.getElementById(inputId);
+      const icon = btn.querySelector('.material-symbols-outlined');
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.textContent = 'visibility_off';
+      } else {
+        input.type = 'password';
+        icon.textContent = 'visibility';
+      }
+    }
+
+    function toggleSwitch(btn) {
+      const isChecked = btn.getAttribute('aria-checked') === 'true';
+      const knob = btn.querySelector('span');
+      if (isChecked) {
+        btn.setAttribute('aria-checked', 'false');
+        btn.classList.remove('bg-primary');
+        btn.classList.add('bg-surface-container-highest');
+        knob.classList.remove('translate-x-4');
+        knob.classList.add('translate-x-0');
+      } else {
+        btn.setAttribute('aria-checked', 'true');
+        btn.classList.remove('bg-surface-container-highest');
+        btn.classList.add('bg-primary');
+        knob.classList.remove('translate-x-0');
+        knob.classList.add('translate-x-4');
+      }
+    }
+
+    function simulateQuotaQuery() {
+      const pill = document.getElementById('quota-pill');
+      pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span><span>正在查询 Cloudflare D1 配额...</span>';
+      setTimeout(() => {
+        pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary"></span><span>D1 读取: 14.3k / 5M · 写入: 824 / 100k</span>';
+      }, 600);
+    }
+
+    function simulateDnsTest() {
+      const status = document.getElementById('dns-status');
+      status.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" data-icon="sync">sync</span><span>正在验证 Zone 权限...</span>';
+      setTimeout(() => {
+        status.innerHTML = '<span class="material-symbols-outlined text-[16px]" data-icon="check_circle">check_circle</span><span>连接正常 · 刚刚验证</span>';
+      }, 600);
+    }
+  </script>
+</body></html>
