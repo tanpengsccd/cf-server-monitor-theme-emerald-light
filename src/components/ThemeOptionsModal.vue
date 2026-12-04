@@ -49,13 +49,20 @@ const handleSave = async () => {
       <div class="space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <label class="font-medium">{{ t('defaultViewModeLabel') }}</label>
-          <select
-            v-model="form.defaultViewMode"
-            class="rounded-md border border-input bg-background px-2.5 py-1 text-xs"
-          >
-            <option value="list">{{ t('viewList') }}</option>
-            <option value="card">{{ t('viewCard') }}</option>
-          </select>
+          <div role="radiogroup" class="inline-flex items-center gap-0.5 rounded-lg border border-input bg-muted/55 p-0.5">
+            <button
+              v-for="mode in ['list', 'card']"
+              :key="mode"
+              type="button"
+              role="radio"
+              :aria-checked="form.defaultViewMode === mode"
+              class="h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors"
+              :class="form.defaultViewMode === mode ? 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500 dark:text-slate-950' : 'text-muted-foreground hover:text-foreground'"
+              @click="form.defaultViewMode = mode"
+            >
+              {{ mode === 'list' ? t('viewList') : t('viewCard') }}
+            </button>
+          </div>
         </div>
 
         <label class="flex cursor-pointer items-center justify-between gap-2">

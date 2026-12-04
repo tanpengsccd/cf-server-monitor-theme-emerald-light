@@ -25,7 +25,8 @@ const {
   activeAdminTab,
   activeSettingsSection,
   toggleVisitorPreview,
-  navigateAdmin
+  navigateAdmin,
+  openSettingsPalette
 } = useAdminSession()
 
 const showThemeOptions = ref(false)
@@ -128,7 +129,20 @@ const handleOpenAdmin = () => {
         </button>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="flex shrink-0 items-center gap-1.5">
+        <!-- Settings Cmd+K Quick Search Trigger (Admin Mode) -->
+        <button
+          v-if="showAdminChrome"
+          type="button"
+          class="hidden h-8 items-center gap-2 rounded-lg border border-border/80 bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:border-emerald-500/45 hover:bg-card hover:text-foreground md:inline-flex"
+          :title="t('cmdkFooterHint')"
+          @click="openSettingsPalette"
+        >
+          <Icon icon="tabler:search" width="14" height="14" />
+          <span class="pr-2">{{ t('cmdkTriggerPlaceholder') }}</span>
+          <kbd class="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">⌘K</kbd>
+        </button>
+
         <!-- Visitor Preview / Exit Preview Toggle (logged-in admins only) -->
         <button
           v-if="isLoggedIn"

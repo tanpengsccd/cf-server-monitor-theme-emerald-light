@@ -1,7 +1,7 @@
 {
   "projectId": "9512790511615088068",
   "title": "CFSM Emerald Light Gen-2 Admin",
-  "lastSyncTime": "2026-12-04T09:57:27Z",
+  "lastSyncTime": "2026-12-04T12:05:00Z",
   "designMdScreenId": "13747772665396013690",
   "designSystem": {
     "assetId": "9059546416084551367",
@@ -72,6 +72,46 @@
       "htmlPath": ".stitch/designs/admin-api-mcp-console.html",
       "screenshotFileName": "projects/9512790511615088068/files/5f1feb1d01424b079dd83c7e9be695ce",
       "htmlFileName": "projects/9512790511615088068/files/625cfb2cac1a4fa085fed542ebf95a9d"
+    },
+    {
+      "slug": "settings-cloudflare-v2",
+      "screenId": "e361231cfa35484ca095e38633b0521e",
+      "title": "CF-Server-Monitor V2 — Cloudflare & DDNS Settings (Unified Token, Master Toggle Top, 5-Bar Quota)",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "screenshotPath": ".stitch/designs/settings-cloudflare-v2.png",
+      "htmlPath": ".stitch/designs/settings-cloudflare-v2.html"
+    },
+    {
+      "slug": "settings-notifications-v2",
+      "screenId": "4d2fc53002b64f88825895f896aaa124",
+      "title": "CF-Server-Monitor V2 — Notifications & Alerts Dependency Timeline",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "screenshotPath": ".stitch/designs/settings-notifications-v2.png",
+      "htmlPath": ".stitch/designs/settings-notifications-v2.html"
+    },
+    {
+      "slug": "modal-multi-ddns-v2",
+      "screenId": "315f1695253745568c06778cc4df2a18",
+      "title": "CF-Server-Monitor V2 — Multi-FQDN DDNS Configuration Modal",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "screenshotPath": ".stitch/designs/modal-multi-ddns-v2.png",
+      "htmlPath": ".stitch/designs/modal-multi-ddns-v2.html"
+    },
+    {
+      "slug": "settings-cmdk-search-v2",
+      "screenId": "a8bc1f50fbb04d6f9ee3d75a5db9c2c2",
+      "title": "CF-Server-Monitor V2 — Global Settings Cmd+K Command Palette",
+      "deviceType": "DESKTOP",
+      "colorMode": "LIGHT",
+      "designSystem": "assets/9059546416084551367",
+      "screenshotPath": ".stitch/designs/settings-cmdk-search-v2.png",
+      "htmlPath": ".stitch/designs/settings-cmdk-search-v2.html"
     }
   ],
   "syncedProductionScreens": [

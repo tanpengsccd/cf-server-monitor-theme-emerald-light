@@ -4,6 +4,19 @@ import { reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
 import { adminPost, BILLING_CYCLES, CURRENCY_OPTIONS } from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
+import SegmentedControl from './SegmentedControl.vue'
+
+const CONNECTION_MODE_OPTIONS = [
+  { value: 'auto', label: 'Auto (WS)' },
+  { value: 'http', label: 'HTTP' }
+]
+
+const REPORT_INTERVAL_OPTIONS = [
+  { value: 30, label: '30s' },
+  { value: 60, label: '60s' },
+  { value: 120, label: '120s' },
+  { value: 180, label: '180s' }
+]
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -169,10 +182,7 @@ const submit = async () => {
                 <input v-model="enabled.connection_mode" type="checkbox" class="accent-emerald-600">
                 <span>{{ t('serverConnectionModeLabel') }}</span>
               </label>
-              <select v-model="values.connection_mode" :disabled="!enabled.connection_mode" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground disabled:opacity-45">
-                <option value="auto">Auto (WS)</option>
-                <option value="http">HTTP</option>
-              </select>
+              <SegmentedControl v-model="values.connection_mode" :options="CONNECTION_MODE_OPTIONS" :disabled="!enabled.connection_mode" size="sm" />
             </div>
 
             <div class="rounded-xl border border-border/70 p-3">
@@ -180,9 +190,7 @@ const submit = async () => {
                 <input v-model="enabled.report_interval" type="checkbox" class="accent-emerald-600">
                 <span>{{ t('serverReportIntervalLabel') }}</span>
               </label>
-              <select v-model.number="values.report_interval" :disabled="!enabled.report_interval" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground disabled:opacity-45">
-                <option v-for="s in [30, 60, 120, 180]" :key="s" :value="s">{{ s }}s</option>
-              </select>
+              <SegmentedControl v-model="values.report_interval" :options="REPORT_INTERVAL_OPTIONS" :disabled="!enabled.report_interval" size="sm" />
             </div>
           </div>
 

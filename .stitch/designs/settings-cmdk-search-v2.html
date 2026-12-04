@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+
+<html class="light" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>CF-Server-Monitor Gen-2 — 外观与显示</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#ffffff",
+            "on-primary-fixed": "#002114",
+            "on-secondary-fixed-variant": "#44474a",
+            "on-surface-variant": "#3d4a42",
+            "surface-container": "#edeeef",
+            "outline": "#6d7a72",
+            "tertiary": "#006194",
+            "surface-bright": "#f8f9fa",
+            "error": "#ba1a1a",
+            "on-secondary": "#ffffff",
+            "secondary-fixed-dim": "#c4c7ca",
+            "on-tertiary-fixed-variant": "#004b73",
+            "primary-fixed": "#85f8c4",
+            "surface-dim": "#d9dadb",
+            "on-error-container": "#93000a",
+            "on-background": "#191c1d",
+            "inverse-surface": "#2e3132",
+            "on-tertiary-container": "#fdfcff",
+            "on-primary": "#ffffff",
+            "secondary-fixed": "#e0e2e6",
+            "background": "#f8f9fa",
+            "secondary-container": "#dee0e4",
+            "inverse-on-surface": "#f0f1f2",
+            "tertiary-container": "#007bb9",
+            "on-error": "#ffffff",
+            "surface-container-high": "#e7e8e9",
+            "tertiary-fixed": "#cce5ff",
+            "on-tertiary-fixed": "#001d31",
+            "surface": "#f8f9fa",
+            "inverse-primary": "#68dba9",
+            "tertiary-fixed-dim": "#93ccff",
+            "error-container": "#ffdad6",
+            "primary": "#006948",
+            "surface-container-highest": "#e1e3e4",
+            "outline-variant": "#bccac0",
+            "primary-fixed-dim": "#68dba9",
+            "surface-container-low": "#f3f4f5",
+            "on-primary-fixed-variant": "#005137",
+            "surface-container-lowest": "#ffffff",
+            "primary-container": "#00855d",
+            "surface-tint": "#006c4a",
+            "on-secondary-fixed": "#191c1f",
+            "surface-variant": "#e1e3e4",
+            "on-primary-container": "#f5fff7",
+            "on-secondary-container": "#606366",
+            "secondary": "#5b5f62",
+            "on-surface": "#191c1d"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "0.75rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "gutter": "0.75rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1rem",
+            "space-xl": "1.5rem"
+          },
+          "fontFamily": {
+            "table-cell": ["Geist"],
+            "mono-xs": ["JetBrains Mono"],
+            "title-sm": ["Geist"],
+            "body-sm": ["Geist"],
+            "label-xs": ["Geist"],
+            "headline-sm": ["Geist"],
+            "display-md": ["Geist"]
+          },
+          "fontSize": {
+            "table-cell": ["12px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
+            "mono-xs": ["11px", { "lineHeight": "16px", "letterSpacing": "0", "fontWeight": "500" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "letterSpacing": "0", "fontWeight": "400" }],
+            "label-xs": ["11px", { "lineHeight": "14px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "display-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    @keyframes blink-cursor {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink {
+      animation: blink-cursor 1s infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<div class="min-h-screen flex bg-surface">
+<!-- Expanded 240px Left Sidebar -->
+<aside class="fixed left-0 top-0 h-screen w-[240px] z-30 bg-surface-container-lowest border-r border-outline-variant flex flex-col justify-between py-3 px-3">
+<div class="flex flex-col gap-4">
+<!-- Brand Header -->
+<div class="flex items-center justify-between px-2 py-1.5">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[18px]">hub</span>
+</div>
+<div class="flex flex-col">
+<span class="font-title-sm text-title-sm text-on-surface leading-none">Cloudflare SM</span>
+<span class="font-label-xs text-label-xs text-on-surface-variant mt-0.5">CFSM Gen-2</span>
+</div>
+</div>
+<button class="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-colors duration-150" title="收起侧边栏">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+</button>
+</div>
+<!-- Primary Navigation -->
+<nav class="flex flex-col gap-1">
+<!-- 服务器 -->
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[19px]">dns</span>
+<span class="font-body-sm text-body-sm font-medium">服务器</span>
+</div>
+<span class="font-mono-xs text-mono-xs px-1.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant">26/28</span>
+</a>
+<!-- 系统设置 (Expanded Accordion) -->
+<div class="flex flex-col gap-1">
+<button class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface font-medium hover:bg-surface-container transition-colors duration-150">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[19px] text-primary">settings</span>
+<span class="font-body-sm text-body-sm font-semibold">系统设置</span>
+</div>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">expand_more</span>
+</button>
+<div class="flex flex-col gap-0.5 pl-4 ml-3 border-l border-outline-variant">
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-primary-fixed/40 text-primary font-semibold transition-colors duration-150" href="#">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span class="font-body-sm text-body-sm">外观与显示</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="font-body-sm text-body-sm">通知与告警</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="font-body-sm text-body-sm">Cloudflare 与 DDNS</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="font-body-sm text-body-sm">安全与登录</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="font-body-sm text-body-sm">测速节点</span>
+</a>
+</div>
+</div>
+<!-- API / MCP 服务 -->
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]">api</span>
+<span class="font-body-sm text-body-sm font-medium">API / MCP 服务</span>
+</a>
+<!-- 数据库管理 -->
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]">storage</span>
+<span class="font-body-sm text-body-sm font-medium">数据库管理</span>
+</a>
+<!-- 主题商店 -->
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]">palette</span>
+<span class="font-body-sm text-body-sm font-medium">主题商店</span>
+</a>
+</nav>
+</div>
+<!-- Bottom Logout -->
+<div class="pt-3 border-t border-outline-variant">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-error-container/40 hover:text-error transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[19px]">logout</span>
+<span class="font-body-sm text-body-sm font-medium">退出登录</span>
+</a>
+</div>
+</aside>
+<!-- Right Main Column -->
+<div class="ml-[240px] flex-1 min-h-screen flex flex-col relative">
+<!-- Subtle top-center radial emerald glow -->
+<div class="pointer-events-none fixed inset-x-0 top-0 h-64 ml-[240px] bg-[radial-gradient(ellipse_at_top,rgba(0,105,72,0.06),transparent_70%)]"></div>
+<!-- Sticky 56px Frosted Glass Top Header -->
+<header class="sticky top-0 w-full h-14 z-20 bg-surface-container-lowest/80 backdrop-blur-md border-b border-outline-variant px-6 flex items-center justify-between">
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2">
+<span class="font-body-sm text-body-sm text-on-surface-variant">系统设置</span>
+<span class="font-body-sm text-body-sm text-outline-variant">/</span>
+<span class="font-title-sm text-title-sm text-on-surface">外观与显示</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-fixed/40 border border-primary/20">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span class="font-label-xs text-label-xs text-primary font-semibold">WS 已连接</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<!-- Search Trigger -->
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors duration-150">
+<span class="material-symbols-outlined text-[16px]">search</span>
+<span class="font-label-xs text-label-xs">搜索设置...</span>
+<kbd class="font-mono-xs text-mono-xs px-1.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant text-on-surface-variant">⌘K</kbd>
+</button>
+<!-- 访客预览 -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors duration-150">
+<span class="material-symbols-outlined text-[16px] text-primary">visibility</span>
+<span class="font-label-xs text-label-xs font-semibold">访客预览</span>
+</button>
+<!-- 中 / EN -->
+<button class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" title="切换语言">
+<span class="material-symbols-outlined text-[18px]">translate</span>
+<span class="font-label-xs text-label-xs">中 / EN</span>
+</button>
+<!-- Theme Toggle -->
+<button class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" title="切换明暗主题">
+<span class="material-symbols-outlined text-[18px]">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Single-Column Display Settings Form -->
+<main class="flex-1 w-full max-w-[880px] mx-auto py-8 px-6 space-y-5 relative z-10">
+<div class="flex items-center justify-between">
+<div>
+<h1 class="font-display-md text-display-md text-on-surface">外观与显示</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">配置默认访客视图、主题模式、界面语言及实时采样密度。</p>
+</div>
+<span class="font-mono-xs text-mono-xs px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant">配置已同步</span>
+</div>
+<!-- Card 1: 界面与主题偏好 -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 space-y-6">
+<div class="border-b border-outline-variant pb-3">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">界面与主题偏好</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">控制未登录访客及默认控制台的视觉呈现方式。</p>
+</div>
+<!-- 默认访客展示模式 -->
+<div class="flex items-center justify-between gap-4">
+<div>
+<div class="font-title-sm text-title-sm text-on-surface">默认访客展示模式</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">决定公开状态页初次加载时的节点排列布局</div>
+</div>
+<div class="inline-flex p-1 rounded-lg bg-surface-container-low border border-outline-variant">
+<button class="px-3.5 py-1.5 rounded-md bg-surface-container-lowest text-primary font-label-xs text-label-xs font-semibold shadow-sm border border-outline-variant/60">表格</button>
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">卡片</button>
+</div>
+</div>
+<!-- 默认明暗主题 -->
+<div class="flex items-center justify-between gap-4 pt-4 border-t border-outline-variant/60">
+<div>
+<div class="font-title-sm text-title-sm text-on-surface">默认明暗主题</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">支持跟随系统或强制使用浅色/深色主题</div>
+</div>
+<div class="inline-flex p-1 rounded-lg bg-surface-container-low border border-outline-variant">
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">自动</button>
+<button class="px-3.5 py-1.5 rounded-md bg-surface-container-lowest text-primary font-label-xs text-label-xs font-semibold shadow-sm border border-outline-variant/60">浅色</button>
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">深色</button>
+</div>
+</div>
+<!-- 默认语言 -->
+<div class="flex items-center justify-between gap-4 pt-4 border-t border-outline-variant/60">
+<div>
+<div class="font-title-sm text-title-sm text-on-surface">默认语言</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">新访客首次访问时的默认界面语言</div>
+</div>
+<div class="inline-flex p-1 rounded-lg bg-surface-container-low border border-outline-variant">
+<button class="px-3 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">Auto</button>
+<button class="px-3 py-1.5 rounded-md bg-surface-container-lowest text-primary font-label-xs text-label-xs font-semibold shadow-sm border border-outline-variant/60">简中</button>
+<button class="px-3 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">繁中</button>
+<button class="px-3 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">EN</button>
+<button class="px-3 py-1.5 rounded-md text-on-surface-variant font-label-xs text-label-xs hover:text-on-surface">日语</button>
+</div>
+</div>
+</section>
+<!-- Card 2: 遥测与实时连接 -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 space-y-6">
+<div class="border-b border-outline-variant pb-3">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">遥测与实时连接</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">调整历史图表采样点数与 WebSocket 实时推送行为。</p>
+</div>
+<!-- 历史采样点数 -->
+<div class="flex items-center justify-between gap-4">
+<div>
+<div class="font-title-sm text-title-sm text-on-surface">历史采样点数</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Sparkline 折线图与详情面板保留的数据点数量</div>
+</div>
+<div class="inline-flex p-1 rounded-lg bg-surface-container-low border border-outline-variant">
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-mono-xs text-mono-xs hover:text-on-surface">60</button>
+<button class="px-3.5 py-1.5 rounded-md bg-surface-container-lowest text-primary font-mono-xs text-mono-xs font-semibold shadow-sm border border-outline-variant/60">120</button>
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-mono-xs text-mono-xs hover:text-on-surface">180</button>
+<button class="px-3.5 py-1.5 rounded-md text-on-surface-variant font-mono-xs text-mono-xs hover:text-on-surface">240</button>
+</div>
+</div>
+<!-- 启用 WebSocket 实时推送 -->
+<div class="flex items-center justify-between gap-4 pt-4 border-t border-outline-variant/60">
+<div>
+<div class="font-title-sm text-title-sm text-on-surface">启用 WebSocket 实时推送</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">关闭后将回退至定时轮询模式以节省 Workers 并发</div>
+</div>
+<div class="w-10 h-5 rounded-full bg-surface-container-high border border-outline-variant relative cursor-pointer">
+<div class="w-3.5 h-3.5 rounded-full bg-on-surface-variant absolute left-0.5 top-0.5"></div>
+</div>
+</div>
+<!-- Locked Dependent Field: 前台 WS 空闲超时 -->
+<div class="flex items-center justify-between gap-4 pt-4 border-t border-outline-variant/60 opacity-60">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant mt-0.5">lock</span>
+<div>
+<div class="flex items-center gap-2">
+<span class="font-title-sm text-title-sm text-on-surface-variant">前台 WS 空闲超时</span>
+<span class="font-label-xs text-label-xs px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">依赖实时推送</span>
+</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">页面处于后台超过设定时间后自动断开 WebSocket</div>
+</div>
+</div>
+<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface-variant cursor-not-allowed">
+<span class="font-mono-xs text-mono-xs">300</span>
+<span class="font-label-xs text-label-xs">秒</span>
+</div>
+</div>
+</section>
+</main>
+</div>
+</div>
+<!-- FOREGROUND COMMAND PALETTE MODAL (Centered 600px Spotlight Dialog) -->
+<div class="fixed inset-0 z-50 bg-on-surface/20 backdrop-blur-sm flex items-start justify-center pt-[112px]">
+<div class="w-[600px] bg-surface-container-lowest rounded-xl border border-outline-variant shadow-2xl overflow-hidden flex flex-col">
+<!-- 1. Search Input Bar (52px height) -->
+<div class="h-[52px] px-4 flex items-center gap-3 border-b border-outline-variant">
+<span class="material-symbols-outlined text-[20px] text-primary">search</span>
+<div class="flex-1 flex items-center">
+<span class="font-body-sm text-body-sm text-on-surface font-medium">DNS</span>
+<span class="w-[1.5px] h-4 bg-primary ml-0.5 cursor-blink"></span>
+</div>
+<button class="w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-colors duration-150" title="清除搜索">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+<kbd class="font-mono-xs text-mono-xs px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant text-on-surface-variant">Esc</kbd>
+</div>
+<!-- 2. Instant Grouped Search Results List -->
+<div class="max-h-[420px] overflow-y-auto py-2 px-2 space-y-3">
+<!-- Group 1: Cloudflare 与 DDNS (3 项) -->
+<div>
+<div class="px-2.5 py-1 font-label-xs text-label-xs text-on-surface-variant font-semibold">
+            Cloudflare 与 DDNS (3 项)
+          </div>
+<div class="space-y-0.5 mt-0.5">
+<!-- Row 1: ACTIVE / Keyboard-selected -->
+<div class="flex items-center justify-between px-3 py-2.5 rounded-lg bg-primary-fixed/40 cursor-pointer">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-surface-container-lowest border border-primary/20 flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[18px]">public</span>
+</div>
+<div class="min-w-0">
+<div class="font-title-sm text-title-sm text-on-surface truncate">
+                    启用全局 <span class="text-primary font-bold">DNS</span> 自动更新
+                  </div>
+<div class="font-label-xs text-label-xs text-on-surface-variant truncate mt-0.5">
+                    Cloudflare 与 DDNS → 顶部主开关
+                  </div>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-3">
+<span class="font-label-xs text-label-xs px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant text-on-surface-variant">开关</span>
+<span class="font-mono-xs text-mono-xs text-primary font-bold">↵</span>
+</div>
+</div>
+<!-- Row 2 -->
+<div class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-surface-container-low cursor-pointer transition-colors duration-150">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="material-symbols-outlined text-[18px]">key</span>
+</div>
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    一键创建 CFSM 专用 Cloudflare API Token
+                  </div>
+<div class="font-label-xs text-label-xs text-on-surface-variant truncate mt-0.5">
+                    Cloudflare 与 DDNS → 统一凭据模板
+                  </div>
+</div>
+</div>
+<div class="shrink-0 ml-3">
+<span class="font-label-xs text-label-xs px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 text-on-surface-variant">快捷模板</span>
+</div>
+</div>
+<!-- Row 3 -->
+<div class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-surface-container-low cursor-pointer transition-colors duration-150">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="material-symbols-outlined text-[18px]">link</span>
+</div>
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    测试 <span class="text-primary font-semibold">DNS</span> 连接 &amp; 查询 D1/Workers 配额
+                  </div>
+<div class="font-label-xs text-label-xs text-on-surface-variant truncate mt-0.5">
+                    Cloudflare 与 DDNS → 连接与配额
+                  </div>
+</div>
+</div>
+<div class="shrink-0 ml-3">
+<span class="font-label-xs text-label-xs px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 text-on-surface-variant">操作</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Group 2: 通知与告警 (1 项) -->
+<div>
+<div class="px-2.5 py-1 font-label-xs text-label-xs text-on-surface-variant font-semibold">
+            通知与告警 (1 项)
+          </div>
+<div class="space-y-0.5 mt-0.5">
+<!-- Row 4 -->
+<div class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-surface-container-low cursor-pointer transition-colors duration-150">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="material-symbols-outlined text-[18px]">notifications</span>
+</div>
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">
+<span class="text-primary font-semibold">DNS</span> 更新变动通知
+                  </div>
+<div class="font-label-xs text-label-xs text-on-surface-variant truncate mt-0.5">
+                    通知与告警 → 告警事件与推送策略（依赖通知渠道）
+                  </div>
+</div>
+</div>
+<div class="shrink-0 ml-3">
+<span class="font-label-xs text-label-xs px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 text-on-surface-variant">🔒 依赖渠道</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Group 3: 服务器管理 (1 项) -->
+<div>
+<div class="px-2.5 py-1 font-label-xs text-label-xs text-on-surface-variant font-semibold">
+            服务器管理 (1 项)
+          </div>
+<div class="space-y-0.5 mt-0.5">
+<!-- Row 5 -->
+<div class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-surface-container-low cursor-pointer transition-colors duration-150">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="material-symbols-outlined text-[18px]">dns</span>
+</div>
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">
+                    单节点多域名 D<span class="text-primary font-semibold">DNS</span> 开关与同步
+                  </div>
+<div class="font-label-xs text-label-xs text-on-surface-variant truncate mt-0.5">
+                    服务器 → 实时行表 DDNS 列
+                  </div>
+</div>
+</div>
+<div class="shrink-0 ml-3">
+<span class="font-label-xs text-label-xs px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 text-on-surface-variant">跳转页面</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 3. Compact Keyboard Navigation Footer Bar (36px height) -->
+<div class="h-9 px-4 bg-surface-container-low border-t border-outline-variant flex items-center justify-between">
+<span class="font-label-xs text-label-xs text-on-surface-variant">↑↓ 切换选项 · ↵ 跳转并高亮定位 · Esc 关闭</span>
+<span class="font-label-xs text-label-xs text-on-surface-variant">支持搜索全部 5 个设置分组 · 快捷键 ⌘K / Ctrl+K</span>
+</div>
+</div>
+</div>
+</body></html>

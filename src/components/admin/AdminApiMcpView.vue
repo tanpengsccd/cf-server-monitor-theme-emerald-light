@@ -5,6 +5,14 @@ import { showAdminToast } from '../../composables/useAdminSession.js'
 import { adminPost, copyTextToClipboard } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { t } from '../../utils/i18n.js'
+import SegmentedControl from './SegmentedControl.vue'
+
+const EXPIRE_DAY_OPTIONS = [
+  { value: 30, label: '30d' },
+  { value: 90, label: '90d' },
+  { value: 365, label: '365d' },
+  { value: 0, label: 'Never' }
+]
 
 const props = defineProps({
   apiIndex: { type: Number, default: 0 }
@@ -309,15 +317,10 @@ onMounted(loadAll)
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-3">
           <div>
             <label class="mb-1.5 block font-medium text-muted-foreground">{{ t('apiMcpExpireLabel') }}</label>
-            <select v-model.number="newExpireDays" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground">
-              <option :value="30">30d</option>
-              <option :value="90">90d</option>
-              <option :value="365">365d</option>
-              <option :value="0">Never</option>
-            </select>
+            <SegmentedControl v-model="newExpireDays" :options="EXPIRE_DAY_OPTIONS" size="sm" />
           </div>
           <div>
             <label class="mb-1.5 block font-medium text-muted-foreground">{{ t('adminPassword') }}</label>

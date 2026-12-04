@@ -1330,7 +1330,15 @@ const openEdit = (vm) => {
                             ? 'bg-emerald-500'
                             : 'bg-slate-400'"
                     />
-                    <span class="truncate font-mono text-[10.5px] text-foreground/90">{{ vm.server.ddns.domain }}</span>
+                    <span class="truncate font-mono text-[10.5px] text-foreground/90">
+                      {{ String(vm.server.ddns.domain).split(',')[0].trim() }}
+                    </span>
+                    <span
+                      v-if="String(vm.server.ddns.domain).split(',').filter(Boolean).length > 1"
+                      class="shrink-0 rounded bg-muted px-1 font-mono text-[9.5px] font-semibold text-muted-foreground"
+                    >
+                      +{{ String(vm.server.ddns.domain).split(',').filter(Boolean).length - 1 }}
+                    </span>
                     <span
                       v-if="vm.server.ddns?.ip_drifted"
                       class="shrink-0 rounded bg-amber-500/15 px-1 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400"

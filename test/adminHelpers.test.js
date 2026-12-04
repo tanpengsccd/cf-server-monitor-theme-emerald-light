@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import en from '../src/locales/en.js'
 import zh from '../src/locales/zh.js'
-import { normalizeGithubTreeUrl, parseBackupJson } from '../src/utils/adminApi.js'
+import {
+  buildCloudflareTokenTemplateUrl,
+  ddnsFlagsToRecordTypes,
+  ddnsRecordTypesToFlags,
+  isValidFqdn,
+  normalizeGithubTreeUrl,
+  parseBackupJson,
+  parseDdnsDomains
+} from '../src/utils/adminApi.js'
 import {
   buildAutoDiscoveryInstallCommand,
   buildCustomInstallCommand,
@@ -66,4 +74,54 @@ test('installCommand builders generate valid Linux, Windows, Docker, Auto-Discov
     targetOs: 'linux'
   })
   assert.ok(uninstall.includes('uninstall'))
+})
+
+test('multi-FQDN DDNS helpers validate, deduplicate and convert A/AAAA checkbox flags', () => {
+  assert.equal(isValidFqdn('jp.example.com'), true)
+  assert.equal(isValidFqdn('a.b-1.example.org.'), true)
+  assert.equal(isValidFqdn('localhost'), false)
+  assert.equal(isValidFqdn('-bad.example.com'), false)
+  assert.equal(isValidFqdn('bad space.com'), false)
+
+  assert.deepEqual(
+    parseDdnsDomains('JP.example.com, jp2.example.com.\njp.example.com; edge.example.org'),
+    ['jp.example.com', 'jp2.example.com', 'edge.example.org']
+  )
+  assert.deepEqual(
+    parseDdnsDomains(['a.example.com, b.example.com', 'A.example.com']),
+    ['a.example.com', 'b.example.com']
+  )
+
+  assert.deepEqual(ddnsRecordTypesToFlags('both'), { a: true, aaaa: true })
+  assert.deepEqual(ddnsRecordTypesToFlags('A,AAAA'), { a: true, aaaa: true })
+  assert.deepEqual(ddnsRecordTypesToFlags('A'), { a: true, aaaa: false })
+  assert.deepEqual(ddnsRecordTypesToFlags('AAAA'), { a: false, aaaa: true })
+  assert.deepEqual(ddnsRecordTypesToFlags(''), { a: true, aaaa: true })
+
+  assert.equal(ddnsFlagsToRecordTypes({ a: true, aaaa: true }), 'both')
+  assert.equal(ddnsFlagsToRecordTypes({ a: true, aaaa: false }), 'A')
+  assert.equal(ddnsFlagsToRecordTypes({ a: false, aaaa: true }), 'AAAA')
+  assert.equal(ddnsFlagsToRecordTypes({ a: false, aaaa: false }), '')
+})
+
+test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/DNS/Analytics scopes', () => {
+  const genericUrl = buildCloudflareTokenTemplateUrl()
+  const parsedGeneric = new URL(genericUrl)
+  assert.equal(parsedGeneric.origin, 'https://dash.cloudflare.com')
+  assert.equal(parsedGeneric.pathname, '/profile/api-tokens')
+  assert.equal(parsedGeneric.searchParams.get('name'), 'CFSM')
+  assert.equal(parsedGeneric.searchParams.get('accountId'), '*')
+  assert.equal(parsedGeneric.searchParams.get('zoneId'), 'all')
+  const perms = JSON.parse(parsedGeneric.searchParams.get('permissionGroupKeys'))
+  assert.deepEqual(perms, [
+    { key: 'zone', type: 'read' },
+    { key: 'dns', type: 'edit' },
+    { key: 'account_analytics', type: 'read' }
+  ])
+
+  const scopedUrl = buildCloudflareTokenTemplateUrl({ accountId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' })
+  assert.equal(new URL(scopedUrl).searchParams.get('accountId'), 'a1b2c3d4e5f60718293a4b5c6d7e8f90')
+
+  const invalidScopedUrl = buildCloudflareTokenTemplateUrl({ accountId: 'not-a-hex-id' })
+  assert.equal(new URL(invalidScopedUrl).searchParams.get('accountId'), '*')
 })

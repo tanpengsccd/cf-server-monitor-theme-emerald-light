@@ -161,8 +161,8 @@ Across both public monitoring and unified admin workflows, the visual philosophy
 - **Signature Top Emerald Ambient Glow**: `radial-gradient(60% 45% at 50% 0%, rgba(16, 185, 129, 0.16) 0%, rgba(132, 204, 22, 0.06) 45%, transparent 100%)` (light) / `rgba(16, 185, 129, 0.18)` (dark).
 
 ## 3. Typography Rules
-- **UI Sans (`Geist`, retained as canonical Stitch design font — pending future sync into production `main.css` which currently falls back to `system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif`)**: Preserve `Geist` across all Stitch designs and future typography syncs; tight tracking (`-0.015em` to `-0.02em`) on titles and KPI figures.
-- **Monospace (`JetBrains Mono`, retained as canonical Stitch design mono font)**: Mandatory for IPv4/IPv6 addresses, DDNS domains (`jp1.example.com`), MCP/OpenAPI endpoints (`https://monitor.example.com/mcp`), Cloudflare IDs/Zone IDs, masked API token prefixes (`cfsm_7b2e••••91d0`), and audit timestamps.
+- **UI Sans (`Geist Variable` / `Geist` self-hosted via `@fontsource-variable/geist`, with crisp CJK fallback `'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`)**: Exact Stitch design typography shipped in production `main.css` with zero external CDN latency; tight tracking (`-0.015em` to `-0.02em`) on titles and KPI figures.
+- **Monospace (`JetBrains Mono Variable` / `JetBrains Mono` self-hosted via `@fontsource-variable/jetbrains-mono`)**: Mandatory for IPv4/IPv6 addresses, DDNS domains (`jp1.example.com`), MCP/OpenAPI endpoints (`https://monitor.example.com/mcp`), Cloudflare IDs/Zone IDs, masked API token prefixes (`cfsm_7b2e••••91d0`), and audit timestamps.
 - **Tabular Numerals (`.tabular-nums`)**: Enforced globally on KPI figures, table percentages, bandwidth rates, latency milliseconds, and counts so live WebSocket updates never shift layout horizontally.
 
 ## 4. Component Stylings

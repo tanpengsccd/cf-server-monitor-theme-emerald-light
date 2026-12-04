@@ -6,6 +6,13 @@ import { adminPost, copyTextToClipboard } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { t } from '../../utils/i18n.js'
 import { buildUninstallCommand } from '../../utils/installCommand.js'
+import SegmentedControl from './SegmentedControl.vue'
+
+const UNINSTALL_OS_OPTIONS = [
+  { value: 'linux', label: 'Linux' },
+  { value: 'mac', label: 'macOS' },
+  { value: 'windows', label: 'Windows' }
+]
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -76,13 +83,9 @@ const confirmDelete = async () => {
           </div>
 
           <div>
-            <div class="mb-1.5 flex items-center justify-between">
+            <div class="mb-1.5 flex items-center justify-between gap-2">
               <label class="font-medium text-muted-foreground">{{ t('uninstallCmdLabel') }}</label>
-              <select v-model="targetOs" class="h-7 rounded-md border border-input bg-background px-2 text-[11px] text-foreground">
-                <option value="linux">Linux</option>
-                <option value="mac">macOS</option>
-                <option value="windows">Windows</option>
-              </select>
+              <SegmentedControl v-model="targetOs" :options="UNINSTALL_OS_OPTIONS" size="sm" />
             </div>
             <div class="relative">
               <pre class="overflow-x-auto rounded-lg border border-border bg-muted/50 p-2.5 pr-16 font-mono text-[11px] text-foreground">{{ uninstallCommand }}</pre>
