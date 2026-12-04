@@ -23,6 +23,18 @@ export const DEFAULT_PINNED_COLUMNS = Object.freeze([
  */
 export const TABLE_COLUMNS = Object.freeze([
   {
+    key: 'batchSelect',
+    group: 'anchor',
+    labelKey: 'colBatch',
+    widthPx: 58,
+    pinnable: false,
+    hideable: false,
+    resizable: false,
+    requiresBatchMode: true,
+    purposeZh: '批量勾选节点或拖动左侧手柄调整展示顺序。',
+    purposeEn: 'Select nodes for batch actions or drag handle to reorder.'
+  },
+  {
     key: 'os',
     group: 'anchor',
     labelKey: 'colOs',
@@ -348,6 +360,19 @@ export const TABLE_COLUMNS = Object.freeze([
     purposeEn: 'Custom node tags configured by the administrator.'
   },
   {
+    key: 'ddns',
+    group: 'compact',
+    labelKey: 'colDdns',
+    widthPx: 218,
+    multiWidthPx: 218,
+    minWidthPx: 170,
+    pinnable: true,
+    hideable: true,
+    requiresAdminMode: true,
+    purposeZh: '单节点独立 Cloudflare DDNS 开关、绑定域名、IP 漂移状态及一键立即同步。',
+    purposeEn: 'Per-node independent Cloudflare DDNS toggle, bound FQDN, IP drift status, and 1-click sync.'
+  },
+  {
     key: 'actions',
     group: 'action',
     labelKey: 'colActions',
@@ -367,7 +392,7 @@ export const DEFAULT_MAX_COL_WIDTH = 520
 export function isColumnResizable(col) {
   if (!col) return false
   if (col.resizable === false) return false
-  return !['os', 'actions'].includes(col.key)
+  return !['batchSelect', 'os', 'actions'].includes(col.key)
 }
 
 export function getColumnWidthBounds(col) {
@@ -418,6 +443,8 @@ export function resolveTableLayout({
   sysConfig = {},
   showHomeSparklines = true,
   isLoggedIn = false,
+  adminMode = false,
+  batchMode = false,
   pinnedKeys = DEFAULT_PINNED_COLUMNS,
   hiddenKeys = [],
   columnWidths = {},
@@ -432,7 +459,9 @@ export function resolveTableLayout({
 
   // Eligible columns (used both for rendering and for ColumnManager popover list)
   const availableColumns = TABLE_COLUMNS.filter((col) => {
-    if (col.requiresLogin && !isLoggedIn) return false
+    if (col.requiresBatchMode && !(adminMode && batchMode)) return false
+    if (col.requiresAdminMode && !adminMode) return false
+    if (col.requiresLogin && !isLoggedIn && !adminMode) return false
     if (col.requiresTrafficConfig && !showTraffic) return false
     if (col.requiresLatencyConfig && !showLatency) return false
     if (col.requiresBillingConfig && !showBilling) return false
@@ -461,6 +490,7 @@ export function resolveTableLayout({
 
   const customWidths = columnWidths && typeof columnWidths === 'object' ? columnWidths : {}
   const resolvedWidth = (col) => {
+    if (col.key === 'actions' && adminMode) return 104
     if (isColumnResizable(col) && Object.prototype.hasOwnProperty.call(customWidths, col.key)) {
       const clamped = clampColumnWidth(col, customWidths[col.key])
       if (clamped !== null) return clamped
@@ -489,7 +519,7 @@ export function resolveTableLayout({
         .filter(col => col.group === 'anchor')
         .reduce((sum, col) => sum + resolvedWidth(col), 0)
       if (anchorWidth <= availableForLeftSticky * 0.65) {
-        effectiveStickyKeys = new Set(BASE_ANCHOR_COLUMNS)
+        effectiveStickyKeys = new Set(ordered.filter(col => col.group === 'anchor').map(col => col.key))
       } else {
         effectiveStickyKeys = new Set(['name'])
       }

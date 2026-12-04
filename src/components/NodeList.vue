@@ -36,6 +36,10 @@ const props = defineProps({
   allServers: { type: Array, default: () => [] },
   sysConfig: { type: Object, default: () => ({}) },
   isLoggedIn: { type: Boolean, default: false },
+  adminMode: { type: Boolean, default: false },
+  batchMode: { type: Boolean, default: false },
+  selectedIds: { type: Array, default: () => [] },
+  ddnsBusyMap: { type: Object, default: () => ({}) },
   detailMode: { type: Boolean, default: false },
   rowDensity: { type: String, default: 'single' },
   pinnedColumns: { type: Array, default: () => [] },
@@ -57,7 +61,16 @@ const emit = defineEmits([
   'reset-column-width',
   'change-latency-window',
   'toggle-edit-open-mode',
-  'layout-meta'
+  'layout-meta',
+  'toggle-ddns',
+  'edit-ddns',
+  'sync-ddns',
+  'copy-cmd',
+  'edit-server',
+  'delete-server',
+  'toggle-select',
+  'toggle-select-all',
+  'reorder'
 ])
 
 const { perf } = usePerformanceSettings()
@@ -66,9 +79,52 @@ const scrollContainerRef = ref(null)
 const containerWidth = ref(1440)
 const resizingKey = ref('')
 const copiedKey = ref('')
+const draggingId = ref('')
+const dragOverId = ref('')
 let copyResetTimer = null
 let resizeObserver = null
 let activeDragCleanup = null
+
+const selectedSet = computed(() => new Set(props.selectedIds || []))
+const allVisibleSelected = computed(() =>
+  props.servers.length > 0 && props.servers.every(s => selectedSet.value.has(s.id))
+)
+
+const handleRowDragStart = (id, event) => {
+  if (!props.adminMode || !props.batchMode) return
+  draggingId.value = id
+  try {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(id))
+  } catch {}
+}
+
+const handleRowDragOver = (id, event) => {
+  if (!props.adminMode || !props.batchMode || !draggingId.value || draggingId.value === id) return
+  event.preventDefault()
+  dragOverId.value = id
+}
+
+const handleRowDrop = (targetId, event) => {
+  if (!props.adminMode || !props.batchMode || !draggingId.value) return
+  event.preventDefault()
+  const fromId = draggingId.value
+  draggingId.value = ''
+  dragOverId.value = ''
+  if (!fromId || fromId === targetId) return
+  const ids = props.servers.map(s => s.id)
+  const fromIdx = ids.indexOf(fromId)
+  const toIdx = ids.indexOf(targetId)
+  if (fromIdx < 0 || toIdx < 0) return
+  ids.splice(fromIdx, 1)
+  ids.splice(toIdx, 0, fromId)
+  emit('reorder', ids)
+}
+
+const handleRowDragEnd = () => {
+  draggingId.value = ''
+  dragOverId.value = ''
+}
 
 const latencyWindowOptions = computed(() => [
   { key: 'now', label: t('latencyWindowNow') },
@@ -181,6 +237,8 @@ const layout = computed(() =>
     sysConfig: props.sysConfig,
     showHomeSparklines: perf.showHomeSparklines,
     isLoggedIn: props.isLoggedIn,
+    adminMode: props.adminMode,
+    batchMode: props.batchMode,
     pinnedKeys: props.pinnedColumns,
     hiddenKeys: props.hiddenColumns,
     columnWidths: props.columnWidths,
@@ -421,10 +479,10 @@ const openEdit = (vm) => {
             :key="col.key"
             class="group/th relative flex h-9 items-center gap-1 whitespace-nowrap"
             :class="[
-              col.key === 'os'
+              ['batchSelect', 'os'].includes(col.key)
                 ? 'justify-center px-1'
                 : col.key === 'actions'
-                  ? 'justify-between px-1.5'
+                  ? (adminMode ? 'justify-center px-1.5' : 'justify-between px-1.5')
                   : col.carrierKey
                     ? 'justify-between px-1.5'
                     : 'justify-between px-2',
@@ -433,7 +491,17 @@ const openEdit = (vm) => {
             ]"
             :style="cellStickyStyle(col)"
           >
-            <HoverTooltip placement="top" max-width="260px" class="min-w-0">
+            <input
+              v-if="col.key === 'batchSelect'"
+              type="checkbox"
+              :checked="allVisibleSelected"
+              :aria-label="t('selectAllBtn')"
+              class="size-3.5 cursor-pointer accent-emerald-600"
+              @click.stop
+              @change="emit('toggle-select-all')"
+            >
+
+            <HoverTooltip v-else placement="top" max-width="260px" class="min-w-0">
               <button
                 type="button"
                 class="flex min-w-0 items-center gap-1 text-left"
@@ -491,8 +559,8 @@ const openEdit = (vm) => {
               </button>
             </div>
 
-            <!-- Action Column Header: Dual-State Same-Tab / New-Tab Toggle (Mobile=Same, Desktop=NewTab by default) -->
-            <HoverTooltip v-else-if="col.key === 'actions'" placement="top" max-width="260px">
+            <!-- Action Column Header: Dual-State Same-Tab / New-Tab Toggle (Visitor Preview only) -->
+            <HoverTooltip v-else-if="col.key === 'actions' && !adminMode" placement="top" max-width="260px">
               <button
                 type="button"
                 data-edit-mode-toggle="true"
@@ -560,22 +628,29 @@ const openEdit = (vm) => {
           :key="vm.key"
           role="button"
           tabindex="0"
+          :draggable="adminMode && batchMode"
           :data-row-status="vm.online ? 'online' : 'offline'"
           class="group grid cursor-pointer items-stretch text-xs transition-colors tabular-nums"
           :class="[
             isMultiLine ? 'min-h-[56px]' : 'h-11',
-            vm.online ? 'row-surface-online' : 'row-surface-offline'
+            vm.online ? 'row-surface-online' : 'row-surface-offline',
+            dragOverId === vm.server.id && 'ring-2 ring-inset ring-emerald-500/75',
+            batchMode && selectedSet.has(vm.server.id) && 'ring-1 ring-inset ring-emerald-500/50'
           ]"
           :style="gridStyle"
           @click="emit('select-node', vm.server)"
           @keydown.enter.prevent="emit('select-node', vm.server)"
+          @dragstart="handleRowDragStart(vm.server.id, $event)"
+          @dragover="handleRowDragOver(vm.server.id, $event)"
+          @drop="handleRowDrop(vm.server.id, $event)"
+          @dragend="handleRowDragEnd"
         >
           <div
             v-for="(col, colIdx) in layout.columns"
             :key="col.key"
             class="flex min-w-0 items-center"
             :class="[
-              ['os', 'actions'].includes(col.key)
+              ['batchSelect', 'os', 'actions'].includes(col.key)
                 ? 'justify-center px-1'
                 : col.carrierKey
                   ? 'justify-start px-1.5'
@@ -585,8 +660,27 @@ const openEdit = (vm) => {
             ]"
             :style="cellStickyStyle(col)"
           >
+            <!-- 0. BATCH SELECT & DRAG HANDLE (Admin Batch/Sort Mode only) -->
+            <template v-if="col.key === 'batchSelect'">
+              <div class="flex items-center gap-1.5" @click.stop>
+                <Icon
+                  icon="tabler:grip-vertical"
+                  width="14"
+                  height="14"
+                  class="shrink-0 cursor-grab text-muted-foreground/70 hover:text-foreground active:cursor-grabbing"
+                  :title="t('dragSortHint')"
+                />
+                <input
+                  type="checkbox"
+                  :checked="selectedSet.has(vm.server.id)"
+                  class="size-3.5 cursor-pointer accent-emerald-600"
+                  @change="emit('toggle-select', vm.server.id)"
+                >
+              </div>
+            </template>
+
             <!-- 1. OS -->
-            <template v-if="col.key === 'os'">
+            <template v-else-if="col.key === 'os'">
               <img :src="vm.osUrl" :alt="vm.osName" class="size-4 shrink-0" loading="lazy">
             </template>
 
@@ -603,6 +697,14 @@ const openEdit = (vm) => {
                       loading="lazy"
                     >
                     <span class="truncate font-semibold text-foreground">{{ vm.server.name }}</span>
+                    <Icon
+                      v-if="adminMode && (vm.server.is_hidden === 1 || vm.server.is_hidden === true)"
+                      icon="tabler:lock"
+                      width="12"
+                      height="12"
+                      class="shrink-0 text-amber-500"
+                      :title="t('hiddenBadge')"
+                    />
                     <span
                       v-if="!vm.online"
                       class="shrink-0 rounded bg-rose-500/15 px-1 py-0.5 text-[10px] font-medium text-rose-500"
@@ -1190,9 +1292,115 @@ const openEdit = (vm) => {
               </HoverTooltip>
             </template>
 
-            <!-- Logged-in Edit Action -->
+            <!-- Per-Node Cloudflare DDNS Control (Admin Mode) -->
+            <template v-else-if="col.key === 'ddns'">
+              <div class="flex w-full min-w-0 items-center gap-1.5" @click.stop>
+                <!-- Capsule Toggle Switch -->
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="Boolean(vm.server.ddns?.enabled)"
+                  :disabled="Boolean(ddnsBusyMap[vm.server.id])"
+                  :title="vm.server.ddns?.enabled ? t('ddnsSynced') : t('ddnsEnabledLabel')"
+                  class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
+                  :class="vm.server.ddns?.enabled ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'"
+                  @click="emit('toggle-ddns', vm.server)"
+                >
+                  <span
+                    class="inline-block size-3 rounded-full bg-white shadow-xs transition-transform"
+                    :class="vm.server.ddns?.enabled ? 'translate-x-3.5' : 'translate-x-0.5'"
+                  />
+                </button>
+
+                <!-- Clickable Domain Pill with Synced / Drifted / Error Status -->
+                <button
+                  type="button"
+                  class="flex min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-muted/80"
+                  :title="vm.server.ddns?.last_error || vm.server.ddns?.domain || t('ddnsQuickTitle')"
+                  @click="emit('edit-ddns', vm.server)"
+                >
+                  <template v-if="vm.server.ddns?.domain">
+                    <span
+                      class="size-1.5 shrink-0 rounded-full"
+                      :class="vm.server.ddns?.last_error
+                        ? 'bg-rose-500'
+                        : vm.server.ddns?.ip_drifted
+                          ? 'bg-amber-500'
+                          : vm.server.ddns?.enabled
+                            ? 'bg-emerald-500'
+                            : 'bg-slate-400'"
+                    />
+                    <span class="truncate font-mono text-[10.5px] text-foreground/90">{{ vm.server.ddns.domain }}</span>
+                    <span
+                      v-if="vm.server.ddns?.ip_drifted"
+                      class="shrink-0 rounded bg-amber-500/15 px-1 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400"
+                    >
+                      {{ t('ddnsDrifted') }}
+                    </span>
+                    <Icon
+                      v-else-if="vm.server.ddns?.last_error"
+                      icon="tabler:alert-circle"
+                      width="12"
+                      height="12"
+                      class="shrink-0 text-rose-500"
+                    />
+                  </template>
+                  <span v-else class="truncate text-[10.5px] text-muted-foreground/75">
+                    {{ t('ddnsUnbound') }}
+                  </span>
+                </button>
+
+                <!-- 1-Click Sync Button (when domain is bound) -->
+                <button
+                  v-if="vm.server.ddns?.domain"
+                  type="button"
+                  :disabled="Boolean(ddnsBusyMap[vm.server.id])"
+                  :title="t('ddnsSyncNow')"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-600 disabled:opacity-50 dark:hover:text-emerald-400"
+                  @click="emit('sync-ddns', vm.server)"
+                >
+                  <Icon
+                    icon="tabler:refresh"
+                    width="13"
+                    height="13"
+                    :class="ddnsBusyMap[vm.server.id] ? 'animate-spin text-emerald-500' : ''"
+                  />
+                </button>
+              </div>
+            </template>
+
+            <!-- Logged-in Actions (Admin inline Copy/Edit/Delete vs Visitor-Preview quick edit link) -->
             <template v-else-if="col.key === 'actions'">
-              <HoverTooltip placement="top">
+              <div v-if="adminMode" class="flex items-center gap-0.5" @click.stop>
+                <button
+                  type="button"
+                  class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  :title="t('copyCmdTitle')"
+                  :aria-label="`${t('copyCmdTitle')} ${vm.server.name}`"
+                  @click="emit('copy-cmd', vm.server)"
+                >
+                  <Icon icon="tabler:terminal-2" width="14" height="14" />
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  :title="t('editNode')"
+                  :aria-label="`${t('editNode')} ${vm.server.name}`"
+                  @click="emit('edit-server', vm.server)"
+                >
+                  <Icon icon="tabler:edit" width="14" height="14" />
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400"
+                  :title="t('deleteBtn')"
+                  :aria-label="`${t('deleteBtn')} ${vm.server.name}`"
+                  @click="emit('delete-server', vm.server)"
+                >
+                  <Icon icon="tabler:trash" width="14" height="14" />
+                </button>
+              </div>
+              <HoverTooltip v-else placement="top">
                 <button
                   type="button"
                   class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"

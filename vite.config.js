@@ -74,6 +74,11 @@ export default defineConfig(({ mode }) => {
               secure: false,
               ws: true
             },
+            '^/(admin/api|clearHistory|updateDatabase|init|theme)': {
+              target: devProxyTarget,
+              changeOrigin: true,
+              secure: false
+            },
             '^/(flags|os-icons|favicon\\.ico|favicon\\.png)': {
               target: devProxyTarget,
               changeOrigin: true,

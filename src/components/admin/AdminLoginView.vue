@@ -1,0 +1,201 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, onMounted, ref } from 'vue'
+import { useAdminSession } from '../../composables/useAdminSession.js'
+import { adminLogin, adminPost } from '../../utils/adminApi.js'
+import { getApiBases, hasMultipleApiBases } from '../../utils/config.js'
+import { STORAGE } from '../../utils/constants.js'
+import { t } from '../../utils/i18n.js'
+import { loadTurnstileScript } from '../../utils/turnstile.js'
+
+const props = defineProps({
+  siteTitle: { type: String, default: 'Cloudflare SM' },
+  turnstileSiteKey: { type: String, default: '' },
+  turnstileLoginEnabled: { type: Boolean, default: false }
+})
+
+const emit = defineEmits(['logged-in'])
+
+const { selectedApiIndex } = useAdminSession()
+const apiBases = computed(() => getApiBases())
+const multiSite = computed(() => hasMultipleApiBases())
+
+const username = ref('')
+const password = ref('')
+const showPassword = ref(false)
+const loading = ref(false)
+const errorMsg = ref('')
+const passkeyStatus = ref('')
+const passkeySupported = computed(() =>
+  typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined'
+)
+const turnstileToken = ref('')
+
+const renderLoginTurnstile = async () => {
+  if (!props.turnstileLoginEnabled || !props.turnstileSiteKey) return
+  try {
+    await loadTurnstileScript()
+    const el = document.getElementById('emerald-admin-login-turnstile')
+    if (!el || !window.turnstile) return
+    el.innerHTML = ''
+    window.turnstile.render('#emerald-admin-login-turnstile', {
+      sitekey: props.turnstileSiteKey,
+      callback: (token) => { turnstileToken.value = token },
+      'expired-callback': () => { turnstileToken.value = '' }
+    })
+  } catch {
+    // ignore
+  }
+}
+
+onMounted(() => {
+  renderLoginTurnstile()
+})
+
+const handleSubmit = async () => {
+  if (loading.value) return
+  errorMsg.value = ''
+  loading.value = true
+  try {
+    const res = await adminLogin({
+      username: username.value.trim(),
+      password: password.value,
+      turnstile_token: turnstileToken.value
+    }, selectedApiIndex.value)
+    if (res.error || !res.data?.token) {
+      errorMsg.value = res.error || res.message || 'Login failed'
+      return
+    }
+    emit('logged-in', res.data.token)
+  } finally {
+    loading.value = false
+  }
+}
+
+const handlePasskeyLogin = async () => {
+  if (loading.value || !passkeySupported.value) return
+  errorMsg.value = ''
+  loading.value = true
+  passkeyStatus.value = 'preparing'
+  try {
+    const { startAuthentication } = await import('@simplewebauthn/browser')
+    const optRes = await adminPost({ action: 'passkey_login_options' }, selectedApiIndex.value, { includeAuth: false })
+    if (optRes.error || !optRes.data?.options) {
+      errorMsg.value = optRes.error || 'Passkey unavailable'
+      return
+    }
+    passkeyStatus.value = 'verifying'
+    const credential = await startAuthentication({ optionsJSON: optRes.data.options })
+    const verifyRes = await adminPost({
+      action: 'passkey_login_verify',
+      challenge_id: optRes.data.challenge_id,
+      credential
+    }, selectedApiIndex.value, { includeAuth: false })
+    if (verifyRes.error || !verifyRes.data?.token) {
+      errorMsg.value = verifyRes.error || 'Passkey verification failed'
+      return
+    }
+    try { localStorage.setItem(STORAGE.JWT_TOKEN, verifyRes.data.token) } catch {}
+    emit('logged-in', verifyRes.data.token)
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      errorMsg.value = err?.message || 'Passkey failed'
+    }
+  } finally {
+    loading.value = false
+    passkeyStatus.value = ''
+  }
+}
+</script>
+
+<template>
+  <div class="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center px-4 py-14">
+    <div class="emerald-surface rounded-2xl border border-border bg-card p-6 shadow-lg sm:p-7">
+      <div class="mb-6 flex flex-col items-center text-center">
+        <div class="mb-3 flex size-12 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+          <Icon icon="tabler:shield-lock" width="26" height="26" />
+        </div>
+        <h1 class="text-lg font-bold tracking-tight text-foreground">{{ siteTitle }} · {{ t('adminLoginTitle') }}</h1>
+        <p class="mt-1 text-xs text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
+      </div>
+
+      <form class="space-y-4" @submit.prevent="handleSubmit">
+        <div v-if="multiSite">
+          <label class="mb-1.5 block text-xs font-medium text-foreground">{{ t('adminSiteSelector') }}</label>
+          <select
+            v-model.number="selectedApiIndex"
+            class="h-9 w-full rounded-lg border border-input bg-background px-3 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+          >
+            <option v-for="(base, idx) in apiBases" :key="idx" :value="idx" class="bg-popover text-popover-foreground">
+              [{{ idx }}] {{ base }}
+            </option>
+          </select>
+        </div>
+
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-foreground">{{ t('adminUsername') }}</label>
+          <input
+            v-model="username"
+            type="text"
+            name="username"
+            autocomplete="username"
+            required
+            placeholder="admin"
+            class="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+          >
+        </div>
+
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-foreground">{{ t('adminPassword') }}</label>
+          <div class="relative">
+            <input
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              name="password"
+              autocomplete="current-password"
+              required
+              class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 text-sm text-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            >
+            <button
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              @click="showPassword = !showPassword"
+            >
+              <Icon :icon="showPassword ? 'tabler:eye-off' : 'tabler:eye'" width="16" height="16" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="turnstileLoginEnabled && turnstileSiteKey" class="flex justify-center pt-1">
+          <div id="emerald-admin-login-turnstile" />
+        </div>
+
+        <p v-if="errorMsg" class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+          {{ errorMsg }}
+        </p>
+
+        <button
+          type="submit"
+          :disabled="loading"
+          class="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+        >
+          <Icon v-if="loading && !passkeyStatus" icon="tabler:loader-2" width="16" height="16" class="animate-spin" />
+          <span>{{ loading && !passkeyStatus ? t('adminLoggingIn') : t('adminLoginBtn') }}</span>
+        </button>
+
+        <button
+          v-if="passkeySupported"
+          type="button"
+          :disabled="loading"
+          class="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+          @click="handlePasskeyLogin"
+        >
+          <Icon icon="tabler:fingerprint" width="16" height="16" class="text-emerald-600 dark:text-emerald-400" />
+          <span>
+            {{ passkeyStatus === 'preparing' ? t('adminPasskeyPreparing') : (passkeyStatus ? t('adminPasskeyVerifying') : t('adminPasskeyBtn')) }}
+          </span>
+        </button>
+      </form>
+    </div>
+  </div>
+</template>

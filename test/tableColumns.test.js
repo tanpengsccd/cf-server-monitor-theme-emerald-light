@@ -181,3 +181,31 @@ test('Custom columnWidths clamp to bounds, update stickyLeft offsets, and respec
   assert.equal(byKey.get('cpu').stickyLeft, 44 + 260)
   assert.equal(byKey.get('memory').stickyLeft, 44 + 260 + 64)
 })
+
+test('Gen-2 adminMode adds per-node DDNS column + wider actions, and batchMode conditionally adds batchSelect', () => {
+  const adminDefault = resolveTableLayout({
+    detailMode: false,
+    isLoggedIn: true,
+    adminMode: true,
+    batchMode: false,
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true }
+  })
+  const defaultKeys = adminDefault.columns.map(c => c.key)
+  assert.equal(defaultKeys.includes('batchSelect'), false)
+  assert.ok(defaultKeys.includes('ddns'))
+  assert.equal(adminDefault.columns.find(c => c.key === 'actions').effectiveWidthPx, 104)
+
+  const adminBatch = resolveTableLayout({
+    detailMode: false,
+    isLoggedIn: true,
+    adminMode: true,
+    batchMode: true,
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true }
+  })
+  const batchKeys = adminBatch.columns.map(c => c.key)
+  assert.equal(batchKeys[0], 'batchSelect')
+  assert.equal(adminBatch.columns[0].resizable, false)
+  assert.ok(batchKeys.includes('ddns'))
+})

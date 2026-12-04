@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import ColumnManagerPopover from '../components/ColumnManagerPopover.vue'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import NodeCard from '../components/NodeCard.vue'
@@ -8,17 +9,38 @@ import NodeList from '../components/NodeList.vue'
 import OverviewStats from '../components/OverviewStats.vue'
 import PingQuickModal from '../components/PingQuickModal.vue'
 import ServerDetailModal from '../components/ServerDetailModal.vue'
+import { useAdminSession } from '../composables/useAdminSession.js'
 import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useThemeOptions } from '../composables/useThemeOptions.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
-import { buildServerKey, createLiveSocket, fetchServersAll, isServerOnline } from '../utils/api.js'
+import { buildServerKey, createLiveSocket, fetchServersAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
+import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { sortServers } from '../utils/nodeSort.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
 import { appendLiveLatencyPoint, mergeServerSample } from '../utils/sampleMerge.js'
 
+// Lazy-loaded Admin Modals (zero JS downloaded for unauthenticated visitors!)
+const QuickDdnsModal = defineAsyncComponent(() => import('../components/admin/QuickDdnsModal.vue'))
+const AddServerModal = defineAsyncComponent(() => import('../components/admin/AddServerModal.vue'))
+const EditServerModal = defineAsyncComponent(() => import('../components/admin/EditServerModal.vue'))
+const BatchEditModal = defineAsyncComponent(() => import('../components/admin/BatchEditModal.vue'))
+const CopyCommandModal = defineAsyncComponent(() => import('../components/admin/CopyCommandModal.vue'))
+const AutoDiscoveryModal = defineAsyncComponent(() => import('../components/admin/AutoDiscoveryModal.vue'))
+const DeleteServerModal = defineAsyncComponent(() => import('../components/admin/DeleteServerModal.vue'))
+
 const appState = inject('appState')
+const route = useRoute()
+const router = useRouter()
+const {
+  visitorPreviewMode,
+  selectedApiIndex,
+  adminGlobalDdnsEnabled,
+  setFleetCounts,
+  navigateAdmin,
+  showAdminToast
+} = useAdminSession()
 const { themeOptions } = useThemeOptions()
 const { perf } = usePerformanceSettings()
 const {
@@ -36,8 +58,6 @@ const {
   editOpenMode,
   selectSortKey,
   toggleSortDir,
-  toggleDetailMode,
-  toggleRowDensity,
   toggleColumnPin,
   toggleColumnVisibility,
   setColumnWidth,
@@ -46,6 +66,10 @@ const {
   toggleEditOpenMode,
   resetColumnPreferences
 } = useClientPreferences()
+
+const adminMode = computed(() => Boolean(appState.isLoggedIn.value && !visitorPreviewMode.value))
+// Strictly Row-Only ("行风格") when managing servers in Admin Mode
+const effectiveViewMode = computed(() => (adminMode.value ? 'list' : viewMode.value))
 
 const tableLayoutMeta = ref({ availableColumns: [], narrowGuardActive: false })
 const selectedRegion = ref('')
@@ -72,6 +96,25 @@ const sysConfig = ref({
 })
 const searchQuery = ref('')
 const nowTick = ref(Date.now())
+
+// Admin-only management state (only populated when adminMode is true)
+const adminApiSecret = ref('')
+const adminSettings = ref({})
+const batchMode = ref(false)
+const selectedIds = ref([])
+const ddnsBusyMap = reactive({})
+const syncingAllDdns = ref(false)
+const refreshingCache = ref(false)
+
+// Lazy admin modal states
+const showAddModal = ref(false)
+const showAutoDiscoveryModal = ref(false)
+const showBatchEditModal = ref(false)
+const quickDdnsServer = ref(null)
+const quickDdnsAutoEnable = ref(false)
+const editServerTarget = ref(null)
+const copyCmdServer = ref(null)
+const deleteServerTarget = ref(null)
 
 // Detail Modal & Ping Quick Modal state (both reuse homepage subscribe=all WS!)
 const activeDetailKey = ref('')
@@ -100,6 +143,15 @@ const mergedSysConfig = computed(() => ({
   ...(appState.probeNameConfig.value || {})
 }))
 
+const selectedServersForBatch = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return servers.value.filter(s => idSet.has(s.id))
+})
+
+const hasAnyEnabledDdnsNode = computed(() =>
+  servers.value.some(s => Boolean(s.ddns?.enabled))
+)
+
 // WS lifecycle & throttled batch buffer (at most 1 reactive flush per perf.renderThrottleMs >= 1000ms)
 let liveSockets = []
 let serverIdsByApiIndex = new Map()
@@ -108,6 +160,14 @@ let flushTimer = null
 const showTimeoutModal = ref(false)
 const userDeclinedTimeout = ref(false)
 let destroyed = false
+let adminApiModulePromise = null
+
+const getAdminApi = () => {
+  if (!adminApiModulePromise) {
+    adminApiModulePromise = import('../utils/adminApi.js')
+  }
+  return adminApiModulePromise
+}
 
 const clearFlushTimer = () => {
   if (flushTimer) {
@@ -143,6 +203,7 @@ const recomputeLiveStats = (list, now) => {
     globalNetRx: netRx,
     globalNetTx: netTx
   }
+  setFleetCounts({ online, total: list.length })
 }
 
 const flushPendingSamples = () => {
@@ -179,7 +240,6 @@ const flushPendingSamples = () => {
 const enqueueSample = ({ apiIndex, serverId, ts, metrics }) => {
   const key = buildServerKey(serverId, apiIndex)
   const existing = pendingSamples.get(key)
-  // Keep latest values within the throttle window by incrementally merging into the pending sample
   if (existing) {
     existing.metrics = { ...existing.metrics, ...metrics }
     existing.ts = ts
@@ -217,7 +277,6 @@ const connectSockets = () => {
 
   const timeoutMinutes = appState.wsTimeoutMinutes.value || 0
 
-  // Multi-apiBase rule: each backend WS subscribes ONLY to its own server IDs!
   for (const [apiIndex, ids] of serverIdsByApiIndex.entries()) {
     if (!ids || ids.length === 0) continue
     const sock = createLiveSocket(
@@ -242,6 +301,128 @@ const connectSockets = () => {
   }
 }
 
+const openDeepLinkEditIfNeeded = () => {
+  const editId = String(route.query?.edit || '').trim()
+  if (!editId || !adminMode.value) return
+  const target = servers.value.find(s => String(s.id) === editId)
+  if (target) {
+    editServerTarget.value = target
+    const nextQuery = { ...route.query }
+    delete nextQuery.edit
+    router.replace({ path: route.path, query: nextQuery }).catch(() => {})
+  }
+}
+
+const loadAdminOverlay = async () => {
+  if (!adminMode.value || destroyed) return
+  const apiIdx = selectedApiIndex.value || 0
+  try {
+    const { adminPost } = await getAdminApi()
+    const [listRes, cfgRes] = await Promise.all([
+      adminPost({ action: 'list' }, apiIdx),
+      adminPost({ action: 'get_settings' }, apiIdx)
+    ])
+    if (destroyed || !adminMode.value) return
+
+    if (!cfgRes.error && cfgRes.data) {
+      adminApiSecret.value = cfgRes.data.api_secret || ''
+      adminSettings.value = cfgRes.data.settings || {}
+      adminGlobalDdnsEnabled.value = Boolean(
+        adminSettings.value.cf_dns_enabled === true ||
+        adminSettings.value.cf_dns_enabled === 'true'
+      )
+    }
+
+    if (!listRes.error && Array.isArray(listRes.data?.servers)) {
+      const adminRows = listRes.data.servers
+      const existingByKey = new Map(servers.value.map(s => [s._key, s]))
+      const mergedList = []
+      const seenKeys = new Set()
+
+      // First merge all servers belonging to the selected admin site in admin sort_order
+      adminRows.forEach((adminSrv, idx) => {
+        const key = buildServerKey(adminSrv.id, apiIdx)
+        seenKeys.add(key)
+        const live = existingByKey.get(key)
+        const merged = live
+          ? {
+              ...adminSrv,
+              ...live,
+              // Authoritative admin-managed fields override public payload
+              name: adminSrv.name ?? live.name,
+              server_group: adminSrv.server_group ?? live.server_group,
+              region: adminSrv.region || live.region || '',
+              tags: adminSrv.tags ?? live.tags,
+              note: adminSrv.note ?? live.note,
+              price: adminSrv.price ?? live.price,
+              currency: adminSrv.currency ?? live.currency,
+              billing_cycle: adminSrv.billing_cycle ?? live.billing_cycle,
+              auto_renewal: adminSrv.auto_renewal ?? live.auto_renewal,
+              expire_date: adminSrv.expire_date ?? live.expire_date,
+              traffic_limit: adminSrv.traffic_limit ?? live.traffic_limit,
+              traffic_calc_type: adminSrv.traffic_calc_type ?? live.traffic_calc_type,
+              traffic_alert_percent: adminSrv.traffic_alert_percent ?? live.traffic_alert_percent,
+              reset_day: adminSrv.reset_day ?? live.reset_day,
+              collect_interval: adminSrv.collect_interval ?? live.collect_interval,
+              report_interval: adminSrv.report_interval ?? live.report_interval,
+              wss_report_interval: adminSrv.wss_report_interval ?? live.wss_report_interval,
+              connection_mode: adminSrv.connection_mode ?? live.connection_mode,
+              ping_mode: adminSrv.ping_mode ?? live.ping_mode,
+              interface: adminSrv.interface ?? live.interface,
+              auto_update: adminSrv.auto_update ?? live.auto_update,
+              offline_notify_disabled: adminSrv.offline_notify_disabled ?? live.offline_notify_disabled,
+              is_hidden: adminSrv.is_hidden ?? 0,
+              sort_order: adminSrv.sort_order ?? idx,
+              asset_meta: adminSrv.asset_meta || null,
+              ddns: adminSrv.ddns || null,
+              custom_ct: adminSrv.custom_ct ?? live.custom_ct,
+              custom_cu: adminSrv.custom_cu ?? live.custom_cu,
+              custom_cm: adminSrv.custom_cm ?? live.custom_cm,
+              custom_bd: adminSrv.custom_bd ?? live.custom_bd,
+              node_1: adminSrv.node_1 ?? live.node_1,
+              node_2: adminSrv.node_2 ?? live.node_2,
+              node_3: adminSrv.node_3 ?? live.node_3,
+              node_4: adminSrv.node_4 ?? live.node_4,
+              rx_correction: adminSrv.rx_correction ?? live.rx_correction,
+              tx_correction: adminSrv.tx_correction ?? live.tx_correction,
+              _key: key,
+              apiIndex: apiIdx
+            }
+          : {
+              ...adminSrv,
+              _key: key,
+              apiIndex: apiIdx,
+              sort_order: adminSrv.sort_order ?? idx,
+              ddns: adminSrv.ddns || null,
+              asset_meta: adminSrv.asset_meta || null
+            }
+        mergedList.push(merged)
+      })
+
+      // Keep any servers from other apiIndex backends (multi-site setups)
+      for (const s of servers.value) {
+        if (!seenKeys.has(s._key) && (s.apiIndex || 0) !== apiIdx) {
+          mergedList.push(s)
+        }
+      }
+
+      servers.value = mergedList
+      // Ensure hidden servers also receive live WS telemetry
+      const idList = mergedList.filter(s => (s.apiIndex || 0) === apiIdx).map(s => s.id)
+      const prevIds = serverIdsByApiIndex.get(apiIdx) || []
+      const hasNewIds = idList.some(id => !prevIds.includes(id))
+      serverIdsByApiIndex.set(apiIdx, idList)
+      recomputeLiveStats(mergedList, Date.now())
+      if (hasNewIds) {
+        connectSockets()
+      }
+      openDeepLinkEditIfNeeded()
+    }
+  } catch {
+    // Non-fatal: visitor telemetry remains functional
+  }
+}
+
 const loadDashboard = async ({ initial = false } = {}) => {
   if (initial) loading.value = true
   loadError.value = ''
@@ -253,7 +434,6 @@ const loadDashboard = async ({ initial = false } = {}) => {
   if (data.servers.length === 0 && data.errors.length > 0) {
     const firstErr = data.errors[0]
     if (firstErr.needsTurnstile) {
-      // TurnstileGate is triggered by http.js 403 handler
       loading.value = false
       return
     }
@@ -269,10 +449,49 @@ const loadDashboard = async ({ initial = false } = {}) => {
   sysConfig.value = data.sysConfig
   serverIdsByApiIndex = data.serverIdsByApiIndex
   nowTick.value = Date.now()
+  setFleetCounts({ online: data.stats.online, total: data.stats.total })
   loading.value = false
 
   connectSockets()
+
+  if (adminMode.value) {
+    await loadAdminOverlay()
+  }
 }
+
+const handleManualRefresh = async () => {
+  if (refreshingCache.value) return
+  refreshingCache.value = true
+  try {
+    await loadDashboard({ initial: false })
+  } finally {
+    refreshingCache.value = false
+  }
+}
+
+// React to switching between Admin Mode & Visitor Preview (or login state / selected site change)
+watch(adminMode, (isAdmin) => {
+  if (isAdmin) {
+    loadAdminOverlay()
+  } else {
+    batchMode.value = false
+    selectedIds.value = []
+    loadDashboard({ initial: false })
+  }
+})
+
+watch(selectedApiIndex, () => {
+  if (adminMode.value) {
+    selectedIds.value = []
+    loadAdminOverlay()
+  }
+})
+
+watch(() => route.query?.edit, () => {
+  if (adminMode.value && servers.value.length > 0) {
+    openDeepLinkEditIfNeeded()
+  }
+})
 
 const handleTimeoutContinue = () => {
   showTimeoutModal.value = false
@@ -324,6 +543,27 @@ watch(groups, (list) => {
   }
 })
 
+// Region quick filter chips for Admin Mode (matching Stitch Screen 1)
+const regionChips = computed(() => {
+  const counts = new Map()
+  for (const s of servers.value) {
+    const code = String(s.region || '').trim().toUpperCase()
+    if (!code) continue
+    counts.set(code, (counts.get(code) || 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([code, count]) => {
+      const flagCode = getFlagRegionCode(code)
+      return {
+        code,
+        count,
+        flagUrl: flagCode ? getBackendStaticAssetUrl(`flags/${flagCode}.svg`, selectedApiIndex.value || 0) : ''
+      }
+    })
+})
+
 // Filtered + 9-way sorted list
 const displayServers = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -349,7 +589,8 @@ const displayServers = computed(() => {
       srv.ip_v4_address,
       srv.ip_v6_address,
       srv.ip_v4,
-      srv.ip_v6
+      srv.ip_v6,
+      srv.ddns?.domain
     ]
     return fields.some(f => String(f || '').toLowerCase().includes(q))
   })
@@ -386,6 +627,165 @@ const handleOpenPing = (server) => {
 const handleSelectRegion = (code) => {
   const normalized = String(code || '').trim().toUpperCase()
   selectedRegion.value = (!normalized || selectedRegion.value === normalized) ? '' : normalized
+}
+
+// ==================== ADMIN ACTIONS (Per-Node DDNS, Batch, Reorder, CRUD) ====================
+const handleToggleDdns = async (server) => {
+  if (!server?.id) return
+  // Unbound server -> open Quick DDNS modal pre-checked to enable
+  if (!server.ddns?.domain) {
+    quickDdnsAutoEnable.value = true
+    quickDdnsServer.value = server
+    return
+  }
+
+  const prevEnabled = Boolean(server.ddns.enabled)
+  const nextEnabled = !prevEnabled
+  const nextCfg = {
+    enabled: nextEnabled,
+    domain: server.ddns.domain,
+    record_types: server.ddns.record_types || 'A',
+    proxied: Boolean(server.ddns.proxied),
+    ttl: Number(server.ddns.ttl) || 1,
+    zone_id: server.ddns.zone_id || ''
+  }
+
+  // Optimistic toggle
+  server.ddns = { ...server.ddns, enabled: nextEnabled }
+  ddnsBusyMap[server.id] = true
+  try {
+    const { adminPost } = await getAdminApi()
+    const res = await adminPost({
+      action: 'ddns_save',
+      server_id: server.id,
+      config: nextCfg
+    }, server.apiIndex || selectedApiIndex.value || 0)
+    if (res.error) {
+      server.ddns = { ...server.ddns, enabled: prevEnabled }
+      showAdminToast(res.error, 'error')
+      return
+    }
+    if (res.data?.config) {
+      server.ddns = { ...server.ddns, ...res.data.config }
+    }
+    showAdminToast(t('ddnsSavedToast'), 'success')
+  } finally {
+    ddnsBusyMap[server.id] = false
+  }
+}
+
+const handleEditDdns = (server) => {
+  quickDdnsAutoEnable.value = false
+  quickDdnsServer.value = server
+}
+
+const handleSyncDdns = async (server) => {
+  if (!server?.id || ddnsBusyMap[server.id]) return
+  ddnsBusyMap[server.id] = true
+  try {
+    const { adminPost } = await getAdminApi()
+    const res = await adminPost({
+      action: 'ddns_sync',
+      server_id: server.id,
+      force: true
+    }, server.apiIndex || selectedApiIndex.value || 0)
+    if (res.error || res.data?.ok === false) {
+      const detail = res.data?.results?.[0]?.error || res.error || t('ddnsError')
+      showAdminToast(detail, 'error')
+    } else {
+      const comment = res.data?.results?.[0]?.comment
+      showAdminToast(comment ? `${t('ddnsSyncSuccessToast')} (${comment})` : t('ddnsSyncSuccessToast'), 'success')
+    }
+    await loadAdminOverlay()
+  } finally {
+    ddnsBusyMap[server.id] = false
+  }
+}
+
+const handleSyncAllDdns = async () => {
+  if (syncingAllDdns.value) return
+  syncingAllDdns.value = true
+  try {
+    const { adminPost } = await getAdminApi()
+    const res = await adminPost({ action: 'ddns_sync', force: true }, selectedApiIndex.value || 0)
+    if (res.error) {
+      showAdminToast(res.error, 'error')
+      return
+    }
+    const count = Array.isArray(res.data?.results) ? res.data.results.length : 0
+    showAdminToast(`${t('ddnsSyncAllDoneToast')}${count ? ` (${count})` : ''}`, 'success')
+    await loadAdminOverlay()
+  } finally {
+    syncingAllDdns.value = false
+  }
+}
+
+const toggleBatchMode = () => {
+  batchMode.value = !batchMode.value
+  if (!batchMode.value) {
+    selectedIds.value = []
+  }
+}
+
+const handleToggleSelect = (id) => {
+  const idx = selectedIds.value.indexOf(id)
+  if (idx >= 0) selectedIds.value.splice(idx, 1)
+  else selectedIds.value.push(id)
+}
+
+const handleToggleSelectAll = () => {
+  const visibleIds = displayServers.value.map(s => s.id)
+  const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.value.includes(id))
+  selectedIds.value = allSelected ? [] : visibleIds
+}
+
+const handleBatchDelete = async () => {
+  if (selectedIds.value.length === 0) return
+  if (typeof window !== 'undefined' && !window.confirm(`${t('batchDeleteBtn')} (${selectedIds.value.length})?`)) return
+  const { adminPost } = await getAdminApi()
+  const res = await adminPost({
+    action: 'batch_delete',
+    ids: [...selectedIds.value]
+  }, selectedApiIndex.value || 0)
+  if (res.error) {
+    showAdminToast(res.error, 'error')
+    return
+  }
+  selectedIds.value = []
+  showAdminToast(`${t('batchDeleteBtn')} ✓`, 'success')
+  await loadDashboard({ initial: false })
+}
+
+const handleReorder = async (orderedIds) => {
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) return
+  // Optimistically update local sort_order so row keeps its new position immediately
+  const rank = new Map(orderedIds.map((id, i) => [id, i]))
+  servers.value = servers.value
+    .map(s => (rank.has(s.id) ? { ...s, sort_order: rank.get(s.id) } : s))
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+
+  const { adminPost } = await getAdminApi()
+  const res = await adminPost({
+    action: 'save_order',
+    orders: orderedIds
+  }, selectedApiIndex.value || 0)
+  if (res.error) {
+    showAdminToast(res.error, 'error')
+    await loadAdminOverlay()
+    return
+  }
+  showAdminToast(t('orderSaved'), 'success')
+}
+
+const handleGoCloudflareSettings = () => {
+  navigateAdmin('settings', 'cloudflare')
+  if (route.path !== '/admin') {
+    router.push({ path: '/admin', query: { tab: 'settings', section: 'cloudflare' } })
+  }
+}
+
+const handleServerMutated = async () => {
+  await loadDashboard({ initial: false })
 }
 </script>
 
@@ -439,13 +839,172 @@ const handleSelectRegion = (code) => {
         @select-region="handleSelectRegion"
       />
 
-      <!-- Unified 2-Row Zero-Jump Toolbar: Big -> Small Mode Controls + Left-Aligned Search -->
+      <!-- Subtle Reminder if nodes have DDNS enabled while global DDNS is OFF -->
+      <div
+        v-if="adminMode && !adminGlobalDdnsEnabled && hasAnyEnabledDdnsNode"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/8 px-3.5 py-2 text-xs text-amber-700 dark:text-amber-300"
+      >
+        <div class="flex items-center gap-2">
+          <Icon icon="tabler:info-circle" width="15" height="15" class="shrink-0" />
+          <span>{{ t('ddnsGlobalDisabledBanner') }}</span>
+        </div>
+        <button
+          type="button"
+          class="inline-flex h-7 items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 text-[11px] font-semibold text-amber-700 transition-colors hover:bg-amber-500/10 dark:text-amber-300"
+          @click="handleGoCloudflareSettings"
+        >
+          <span>{{ t('navSettingsCloudflare') }}</span>
+          <Icon icon="tabler:arrow-right" width="12" height="12" />
+        </button>
+      </div>
+
+      <!-- ==================== ADMIN ACTION & REGION FILTER BAR (Logged-in Admin Mode) ==================== -->
+      <div v-if="adminMode" class="space-y-2">
+        <!-- Row 1: Region Flag Quick Filter Chips + Right Admin Action Buttons -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <!-- Region Flag Quick Chips -->
+          <div class="flex max-w-full flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+              :class="!selectedRegion
+                ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                : 'border-border/70 bg-card text-muted-foreground hover:text-foreground'"
+              @click="selectedRegion = ''"
+            >
+              <span>{{ t('allNodes') }}</span>
+              <span class="rounded-full bg-muted px-1.5 text-[10.5px] font-semibold tabular-nums">{{ servers.length }}</span>
+            </button>
+            <button
+              v-for="chip in regionChips"
+              :key="chip.code"
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+              :class="selectedRegion === chip.code
+                ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                : 'border-border/70 bg-card text-muted-foreground hover:text-foreground'"
+              @click="handleSelectRegion(chip.code)"
+            >
+              <img v-if="chip.flagUrl" :src="chip.flagUrl" :alt="chip.code" class="size-3.5 rounded-[2px] object-cover" loading="lazy">
+              <span>{{ chip.code }}</span>
+              <span class="text-[10.5px] opacity-75 tabular-nums">{{ chip.count }}</span>
+            </button>
+          </div>
+
+          <!-- Primary & Secondary Admin Action Buttons -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+              @click="showAddModal = true"
+            >
+              <Icon icon="tabler:plus" width="14" height="14" />
+              <span>{{ t('addServerBtn') }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              @click="showAutoDiscoveryModal = true"
+            >
+              <Icon icon="tabler:radar" width="14" height="14" class="text-emerald-600 dark:text-emerald-400" />
+              <span class="hidden sm:inline">{{ t('autoDiscoveryBtn') }}</span>
+            </button>
+
+            <button
+              type="button"
+              :disabled="syncingAllDdns"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-55"
+              @click="handleSyncAllDdns"
+            >
+              <Icon icon="tabler:world-upload" width="14" height="14" :class="syncingAllDdns ? 'animate-spin text-emerald-500' : 'text-emerald-600 dark:text-emerald-400'" />
+              <span class="hidden sm:inline">{{ t('syncAllDdnsBtn') }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+              :class="batchMode
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-border/70 bg-card text-foreground hover:bg-muted'"
+              @click="toggleBatchMode"
+            >
+              <Icon icon="tabler:checklist" width="14" height="14" />
+              <span>{{ batchMode ? t('exitBatchSortBtn') : t('batchSortBtn') }}</span>
+            </button>
+
+            <button
+              type="button"
+              :disabled="refreshingCache"
+              class="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-55"
+              :title="t('refreshCacheBtn')"
+              @click="handleManualRefresh"
+            >
+              <Icon icon="tabler:refresh" width="14" height="14" :class="refreshingCache ? 'animate-spin text-emerald-500' : ''" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Contextual Batch / Drag-Sort Action Bar (Only when Batch/Sort is ON) -->
+        <div
+          v-if="batchMode"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-2 text-xs"
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {{ t('selectedCount') }}: {{ selectedIds.length }}
+            </span>
+            <button
+              type="button"
+              class="rounded-md border border-border/70 bg-background px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+              @click="handleToggleSelectAll"
+            >
+              {{ selectedIds.length === displayServers.length && displayServers.length > 0 ? t('clearSelectionBtn') : t('selectAllBtn') }}
+            </button>
+            <span class="hidden items-center gap-1 text-[11px] text-muted-foreground md:inline-flex">
+              <Icon icon="tabler:grip-vertical" width="13" height="13" />
+              <span>{{ t('dragSortHint') }}</span>
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="selectedIds.length === 0"
+              class="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-45 dark:bg-emerald-500 dark:text-slate-950"
+              @click="showBatchEditModal = true"
+            >
+              <Icon icon="tabler:pencil" width="13" height="13" />
+              <span>{{ t('batchEditBtn') }}</span>
+            </button>
+            <button
+              type="button"
+              :disabled="selectedIds.length === 0"
+              class="inline-flex h-7 items-center gap-1 rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-45"
+              @click="handleBatchDelete"
+            >
+              <Icon icon="tabler:trash" width="13" height="13" />
+              <span>{{ t('batchDeleteBtn') }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-7 items-center rounded-lg border border-border/70 bg-background px-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+              @click="toggleBatchMode"
+            >
+              {{ t('exitBatchSortBtn') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified 2-Row Zero-Jump Toolbar: Mode Controls + Left-Aligned Search -->
       <div class="space-y-2">
-        <!-- Row 1: Big -> Small Cascading Controls (Left-Anchored, Zero Jump) + Sort (Right-Anchored) -->
+        <!-- Row 1: Cascading Row-Table Controls + Sort -->
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <!-- 1. Big: Card View vs Row View (Always leftmost, fixed position) -->
+            <!-- 1. Card View vs Row View (Hidden in Admin Mode: strictly Row-Only) -->
             <div
+              v-if="!adminMode"
               role="group"
               data-toolbar-view="true"
               class="inline-flex h-8 items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-xs"
@@ -476,9 +1035,9 @@ const handleSelectRegion = (code) => {
               </button>
             </div>
 
-            <!-- 2. Medium (Row View child): Compact vs Detail Left-Right Segmented Switch -->
-            <template v-if="viewMode === 'list'">
-              <span class="hidden h-4 w-px bg-border/70 sm:inline-block" aria-hidden="true" />
+            <!-- 2. Compact vs Detail Left-Right Segmented Switch -->
+            <template v-if="effectiveViewMode === 'list'">
+              <span v-if="!adminMode" class="hidden h-4 w-px bg-border/70 sm:inline-block" aria-hidden="true" />
               <div
                 role="group"
                 data-toolbar-detail="true"
@@ -509,7 +1068,7 @@ const handleSelectRegion = (code) => {
                 </button>
               </div>
 
-              <!-- 3. Small (Detail Mode child): Single-Line vs Multi-Line Segmented Switch -->
+              <!-- 3. Single-Line vs Multi-Line Segmented Switch -->
               <template v-if="detailMode">
                 <span class="hidden h-4 w-px bg-border/70 sm:inline-block" aria-hidden="true" />
                 <div
@@ -540,7 +1099,7 @@ const handleSelectRegion = (code) => {
                   </button>
                 </div>
 
-                <!-- 4. Fine (Detail Mode child): Column Pinning & Visibility Manager -->
+                <!-- 4. Column Pinning & Visibility Manager -->
                 <ColumnManagerPopover
                   data-toolbar-colmanager="true"
                   :available-columns="tableLayoutMeta.availableColumns"
@@ -629,9 +1188,9 @@ const handleSelectRegion = (code) => {
               </button>
             </div>
 
-            <!-- Active Region Filter Chip (set by clicking a country/pin on the 2D World Map) -->
+            <!-- Active Region Filter Chip (Visitor Mode: set by clicking a country/pin on the 2D World Map) -->
             <button
-              v-if="selectedRegion"
+              v-if="selectedRegion && !adminMode"
               type="button"
               data-region-filter-chip="true"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-2.5 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
@@ -646,7 +1205,7 @@ const handleSelectRegion = (code) => {
 
           <!-- Inline Detail Mode Hint (Desktop Right, Zero Vertical Jump) -->
           <span
-            v-if="viewMode === 'list' && detailMode"
+            v-if="effectiveViewMode === 'list' && detailMode"
             class="hidden items-center gap-1 text-[11px] text-muted-foreground xl:inline-flex"
           >
             <Icon icon="tabler:pin" width="12" height="12" class="text-emerald-500" />
@@ -665,11 +1224,15 @@ const handleSelectRegion = (code) => {
 
       <!-- Row View (Compact Single-Line OR Freeze-Pane Detail Table: 1-Line / 2-Line) -->
       <NodeList
-        v-else-if="viewMode === 'list'"
+        v-else-if="effectiveViewMode === 'list'"
         :servers="displayServers"
         :all-servers="servers"
         :sys-config="mergedSysConfig"
         :is-logged-in="appState.isLoggedIn.value"
+        :admin-mode="adminMode"
+        :batch-mode="batchMode"
+        :selected-ids="selectedIds"
+        :ddns-busy-map="ddnsBusyMap"
         :detail-mode="detailMode"
         :row-density="rowDensity"
         :pinned-columns="pinnedColumns"
@@ -689,9 +1252,18 @@ const handleSelectRegion = (code) => {
         @change-latency-window="setLatencyWindow"
         @toggle-edit-open-mode="toggleEditOpenMode"
         @layout-meta="meta => { tableLayoutMeta = meta }"
+        @toggle-ddns="handleToggleDdns"
+        @edit-ddns="handleEditDdns"
+        @sync-ddns="handleSyncDdns"
+        @copy-cmd="srv => { copyCmdServer = srv }"
+        @edit-server="srv => { editServerTarget = srv }"
+        @delete-server="srv => { deleteServerTarget = srv }"
+        @toggle-select="handleToggleSelect"
+        @toggle-select-all="handleToggleSelectAll"
+        @reorder="handleReorder"
       />
 
-      <!-- Card Grid View -->
+      <!-- Card Grid View (Visitor Mode only) -->
       <div
         v-else
         class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
@@ -731,5 +1303,63 @@ const handleSelectRegion = (code) => {
       @close="handleTimeoutClose"
       @continue="handleTimeoutContinue"
     />
+
+    <!-- Lazy Admin Modals (mounted strictly when logged in & in adminMode) -->
+    <template v-if="adminMode">
+      <QuickDdnsModal
+        :open="Boolean(quickDdnsServer)"
+        :server="quickDdnsServer"
+        :auto-enable="quickDdnsAutoEnable"
+        :api-index="quickDdnsServer?.apiIndex || selectedApiIndex"
+        @close="quickDdnsServer = null"
+        @updated="loadAdminOverlay"
+      />
+      <AddServerModal
+        :open="showAddModal"
+        :groups="groups.filter(g => g !== 'all')"
+        :api-index="selectedApiIndex"
+        @close="showAddModal = false"
+        @created="handleServerMutated"
+      />
+      <EditServerModal
+        :open="Boolean(editServerTarget)"
+        :server="editServerTarget"
+        :settings="adminSettings"
+        :api-index="editServerTarget?.apiIndex || selectedApiIndex"
+        @close="editServerTarget = null"
+        @saved="handleServerMutated"
+      />
+      <BatchEditModal
+        :open="showBatchEditModal"
+        :servers="selectedServersForBatch"
+        :api-index="selectedApiIndex"
+        @close="showBatchEditModal = false"
+        @saved="handleServerMutated"
+      />
+      <CopyCommandModal
+        :open="Boolean(copyCmdServer)"
+        :server="copyCmdServer"
+        :api-secret="adminApiSecret"
+        :site-ua="adminSettings.ua || 'cfsm'"
+        :api-index="copyCmdServer?.apiIndex || selectedApiIndex"
+        @close="copyCmdServer = null"
+        @open-edit="srv => { copyCmdServer = null; editServerTarget = srv }"
+      />
+      <AutoDiscoveryModal
+        :open="showAutoDiscoveryModal"
+        :enabled="Boolean(adminSettings.auto_discovery === true || adminSettings.auto_discovery === 'true')"
+        :api-secret="adminApiSecret"
+        :site-ua="adminSettings.ua || 'cfsm'"
+        :api-index="selectedApiIndex"
+        @close="showAutoDiscoveryModal = false"
+      />
+      <DeleteServerModal
+        :open="Boolean(deleteServerTarget)"
+        :server="deleteServerTarget"
+        :api-index="deleteServerTarget?.apiIndex || selectedApiIndex"
+        @close="deleteServerTarget = null"
+        @deleted="handleServerMutated"
+      />
+    </template>
   </main>
 </template>

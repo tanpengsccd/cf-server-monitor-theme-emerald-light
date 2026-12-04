@@ -44,5 +44,7 @@ export const STORAGE = Object.freeze({
   CLIENT_SORT_DIR: 'cfsm_emerald_light_sort_dir',
   CLIENT_OFFLINE_LAST: 'cfsm_emerald_light_offline_last',
   CLIENT_GROUP: 'cfsm_emerald_light_group',
-  CLIENT_PERF_SETTINGS: 'cfsm_emerald_light_perf_v1'
+  CLIENT_PERF_SETTINGS: 'cfsm_emerald_light_perf_v1',
+  ADMIN_SIDEBAR_EXPANDED: 'cfsm_emerald_light_sidebar_expanded',
+  ADMIN_API_INDEX: 'cfsm_emerald_light_admin_api_index'
 })

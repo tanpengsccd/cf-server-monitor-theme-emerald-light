@@ -108,7 +108,7 @@ const doFetch = async (url, init, timeoutMs = null) => {
   }
 }
 
-const handleResponse = async (res, { autoRedirect = true, apiIndex = 0 } = {}) => {
+const handleResponse = async (res, { autoRedirect = true, apiIndex = 0, triggerTurnstileHandler = true } = {}) => {
   if (res.status === 401) {
     safeRemoveStorage(STORAGE.JWT_TOKEN)
     if (autoRedirect) {
@@ -118,9 +118,11 @@ const handleResponse = async (res, { autoRedirect = true, apiIndex = 0 } = {}) =
   }
 
   if (res.status === 403) {
-    clearTurnstileCache()
-    if (turnstileChallengeHandler) {
-      turnstileChallengeHandler()
+    if (triggerTurnstileHandler) {
+      clearTurnstileCache()
+      if (turnstileChallengeHandler) {
+        turnstileChallengeHandler()
+      }
     }
     return { error: DEFAULT_ERROR_MESSAGES[403], status: 403, needsTurnstile: true }
   }
@@ -159,18 +161,23 @@ const request = async (method, url, body = null, options = {}) => {
     includeTurnstileVerified = true,
     forceTurnstile = false,
     autoRedirect = true,
+    triggerTurnstileHandler = true,
+    extraHeaders = null,
     apiIndex = 0,
     baseUrl = null,
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
   } = options
 
   const base = baseUrl ?? getApiBaseByIndex(apiIndex)
-  const headers = createHeaders({
-    includeAuth,
-    includeTurnstile,
-    includeTurnstileVerified,
-    forceTurnstile
-  })
+  const headers = {
+    ...createHeaders({
+      includeAuth,
+      includeTurnstile,
+      includeTurnstileVerified,
+      forceTurnstile
+    }),
+    ...(extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {})
+  }
 
   try {
     const res = await doFetch(`${base}${url}`, {
@@ -180,7 +187,7 @@ const request = async (method, url, body = null, options = {}) => {
       credentials: 'include'
     }, timeoutMs)
     return {
-      ...(await handleResponse(res, { autoRedirect, apiIndex })),
+      ...(await handleResponse(res, { autoRedirect, apiIndex, triggerTurnstileHandler })),
       baseUrl: base,
       apiIndex
     }

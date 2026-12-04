@@ -1,0 +1,113 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, ref, watch } from 'vue'
+import { copyTextToClipboard, GH_PROXY_OPTIONS } from '../../utils/adminApi.js'
+import { getApiBaseByIndex } from '../../utils/config.js'
+import { currentLang, t } from '../../utils/i18n.js'
+import { buildAutoDiscoveryInstallCommand } from '../../utils/installCommand.js'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  enabled: { type: Boolean, default: false },
+  apiSecret: { type: String, default: '' },
+  siteUa: { type: String, default: 'cfsm' },
+  apiIndex: { type: Number, default: 0 }
+})
+
+const emit = defineEmits(['close'])
+
+const targetOs = ref('linux')
+const installMode = ref('current-user')
+const ghProxy = ref('')
+const name = ref('')
+const version = ref('')
+const autoUpdate = ref(false)
+const copied = ref(false)
+
+watch(() => props.open, (isOpen) => {
+  if (!isOpen) return
+  copied.value = false
+})
+
+const command = computed(() => {
+  const ua = String(props.siteUa || '').trim()
+  return buildAutoDiscoveryInstallCommand({
+    host: getApiBaseByIndex(props.apiIndex),
+    targetOs: targetOs.value,
+    installMode: installMode.value,
+    ghProxy: ghProxy.value,
+    name: name.value,
+    version: version.value,
+    autoUpdate: autoUpdate.value,
+    secret: props.apiSecret,
+    ua: ua && ua !== 'cfsm' ? ua : ''
+  })
+})
+
+const copyCmd = async () => {
+  if (await copyTextToClipboard(command.value)) {
+    copied.value = true
+    setTimeout(() => { copied.value = false }, 1600)
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
+      <div class="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl">
+        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+          <h3 class="text-sm font-bold text-foreground">{{ t('autoDiscoveryTitle') }}</h3>
+          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
+            <Icon icon="tabler:x" width="16" height="16" />
+          </button>
+        </div>
+
+        <div class="space-y-4 px-5 py-4 text-xs">
+          <div v-if="!enabled" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-amber-700 dark:text-amber-300">
+            {{ t('autoDiscoveryDisabledWarn') }}
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <label class="mb-1 block font-medium text-foreground">{{ t('targetOsLabel') }}</label>
+              <select v-model="targetOs" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground">
+                <option value="linux">Linux / macOS</option>
+                <option value="windows">Windows (PS)</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block font-medium text-foreground">{{ t('serverNameLabel') }}</label>
+              <input v-model.trim="name" type="text" placeholder="Auto (IP)" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-foreground">
+            </div>
+            <div>
+              <label class="mb-1 block font-medium text-foreground">{{ t('ghProxyLabel') }}</label>
+              <select v-model="ghProxy" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground">
+                <option v-for="o in GH_PROXY_OPTIONS" :key="o.value" :value="o.value">{{ currentLang === 'zh' ? o.labelZh : o.labelEn }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block font-medium text-foreground">{{ t('agentVersionLabel') }}</label>
+              <input v-model.trim="version" type="text" placeholder="latest" class="h-8 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground">
+            </div>
+          </div>
+
+          <label class="flex cursor-pointer items-center gap-2 text-foreground">
+            <input v-model="autoUpdate" type="checkbox" class="accent-emerald-600">
+            <span>{{ t('serverAutoUpdate') }}</span>
+          </label>
+
+          <pre class="max-h-56 overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ command }}</pre>
+        </div>
+
+        <div class="flex justify-end gap-2 border-t border-border/70 px-5 py-3">
+          <button type="button" class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted" @click="emit('close')">{{ t('cancelBtn') }}</button>
+          <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950" @click="copyCmd">
+            <Icon :icon="copied ? 'tabler:check' : 'tabler:copy'" width="14" height="14" />
+            <span>{{ copied ? t('copiedBtn') : t('copyBtn') }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

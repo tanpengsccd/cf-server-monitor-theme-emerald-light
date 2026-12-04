@@ -18,7 +18,7 @@ function walkFiles(dir) {
   return results
 }
 
-const ALLOWED_API_PATHS = new Set([
+const ALLOWED_VISITOR_API_PATHS = new Set([
   '/api/config',
   '/api/servers',
   '/api/server',
@@ -27,7 +27,19 @@ const ALLOWED_API_PATHS = new Set([
   '/api/theme_options'
 ])
 
-test('theme-ai-prompt.md compliance: only approved /api/* endpoints are referenced in src/', () => {
+const ALLOWED_ADMIN_ONLY_API_PATHS = new Set([
+  '/api/upload',
+  '/api/openapi.json'
+])
+
+function isAdminModulePath(relPath) {
+  const norm = relPath.replace(/\\/g, '/')
+  return norm === 'src/utils/adminApi.js' ||
+    norm === 'src/views/AdminConsole.vue' ||
+    norm.startsWith('src/components/admin/')
+}
+
+test('Gen-2 compliance: visitor modules stay strictly clean of admin APIs & no setInterval polling anywhere', () => {
   const files = walkFiles(srcDir)
   const foundApiPaths = new Set()
   const forbiddenMatches = []
@@ -35,41 +47,49 @@ test('theme-ai-prompt.md compliance: only approved /api/* endpoints are referenc
   for (const file of files) {
     const content = fs.readFileSync(file, 'utf8')
     const rel = path.relative(rootDir, file)
+    const isAdminFile = isAdminModulePath(rel)
 
-    // Collect every /api/... path literal
-    const apiMatches = content.match(/\/api\/[a-zA-Z0-9_/-]+/g) || []
+    // Collect every /api/... path literal (strip trailing punctuation from prose comments)
+    const apiMatches = (content.match(/\/api\/[a-zA-Z0-9_./-]+/g) || []).map(m => m.replace(/\.+$/, ''))
     for (const m of apiMatches) {
       foundApiPaths.add(m)
-      assert.ok(ALLOWED_API_PATHS.has(m), `Disallowed API path "${m}" found in ${rel}`)
+      const ok = ALLOWED_VISITOR_API_PATHS.has(m) || (isAdminFile && ALLOWED_ADMIN_ONLY_API_PATHS.has(m))
+      assert.ok(ok, `Disallowed API path "${m}" found in ${rel}`)
     }
 
-    // Forbidden admin/management paths or REST polling
-    for (const bad of ['/admin/api', '/updateDatabase', '/clearHistory', 'save_settings', 'setInterval(']) {
-      if (content.includes(bad)) {
-        forbiddenMatches.push(`${rel}: contains "${bad}"`)
+    // Never allow setInterval polling anywhere in src/
+    if (content.includes('setInterval(')) {
+      forbiddenMatches.push(`${rel}: contains "setInterval("`)
+    }
+
+    // Visitor modules must never embed admin endpoints or actions directly
+    if (!isAdminFile) {
+      for (const bad of ['/admin/api', '/updateDatabase', '/clearHistory', 'save_settings']) {
+        if (content.includes(bad)) {
+          forbiddenMatches.push(`${rel}: visitor file contains "${bad}"`)
+        }
       }
     }
   }
 
   assert.deepEqual(forbiddenMatches, [], `Forbidden patterns found:\n${forbiddenMatches.join('\n')}`)
-  assert.ok(foundApiPaths.has('/api/config'))
-  assert.ok(foundApiPaths.has('/api/servers'))
-  assert.ok(foundApiPaths.has('/api/server'))
-  assert.ok(foundApiPaths.has('/api/history/all'))
-  assert.ok(foundApiPaths.has('/api/ws'))
-  assert.ok(foundApiPaths.has('/api/theme_options'))
+  for (const required of ALLOWED_VISITOR_API_PATHS) {
+    assert.ok(foundApiPaths.has(required), `Missing required visitor endpoint ${required}`)
+  }
 })
 
-test('theme-ai-prompt.md compliance: footer link, no admin views, visibilitychange, and CI dist workflow', () => {
+test('Gen-2 compliance: footer attribution, visibilitychange, dual entry build-static.js, and CI dist workflow', () => {
   const footer = fs.readFileSync(path.join(srcDir, 'components/AppFooter.vue'), 'utf8')
   assert.ok(footer.includes('https://github.com/huilang-me/CF-Server-Monitor/'))
   assert.ok(footer.includes('Powered by'))
   assert.ok(footer.includes('CF Server Monitor'))
 
-  assert.equal(fs.existsSync(path.join(srcDir, 'views/admin')), false)
-
   const visibility = fs.readFileSync(path.join(srcDir, 'composables/useVisibilityLifecycle.js'), 'utf8')
   assert.ok(visibility.includes('visibilitychange'))
+
+  const buildStatic = fs.readFileSync(path.join(rootDir, 'scripts/build-static.js'), 'utf8')
+  assert.ok(buildStatic.includes('admin.html'))
+  assert.ok(buildStatic.includes('cfsm-theme-gen'))
 
   const workflow = fs.readFileSync(path.join(rootDir, '.github/workflows/deploy-dist.yml'), 'utf8')
   assert.ok(workflow.includes('dist'))

@@ -1,0 +1,884 @@
+<script setup>
+import { Icon } from '@iconify/vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { showAdminToast, useAdminSession } from '../../composables/useAdminSession.js'
+import { adminPost, adminUploadImage } from '../../utils/adminApi.js'
+import { t } from '../../utils/i18n.js'
+
+const props = defineProps({
+  apiIndex: { type: Number, default: 0 }
+})
+
+const emit = defineEmits(['go-servers', 'settings-loaded'])
+
+const { activeSettingsSection, adminGlobalDdnsEnabled } = useAdminSession()
+
+const loading = ref(false)
+const saving = ref(false)
+const testingDdns = ref(false)
+const ddnsTestStatus = ref(null) // { ok, text }
+const testingNotify = ref(false)
+const d1Loading = ref(false)
+const d1Usage = ref(null)
+const changePassword = ref(false)
+const passkeys = ref([])
+const passkeyName = ref('')
+const passkeyBusy = ref(false)
+const passkeySupported = computed(() =>
+  typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined'
+)
+
+const secretVisible = reactive({
+  cfToken: false,
+  cfDnsToken: false,
+  tgToken: false,
+  turnstileSecret: false,
+  jwtSecret: false,
+  appPassword: false,
+  password: false
+})
+
+const form = reactive({
+  site_title: '',
+  display_mode: 'table',
+  preferred_theme: 'auto',
+  default_language: 'auto',
+  admin_theme: 'follow',
+  custom_bg: '',
+  custom_bg_mobile: '',
+  favicon: '',
+  custom_head: '',
+  custom_script: '',
+  theme_options: '{}',
+  csp_static: '',
+  csp_api: '',
+  is_public: true,
+  auto_discovery: false,
+  show_price: true,
+  show_expire: true,
+  show_tf: true,
+  show_three_net_details: true,
+  wss_report_enabled: true,
+  frontend_ws_timeout_minutes: 0,
+  long_history_points: 120,
+  notification_timezone: 'Asia/Shanghai',
+  // Notifications
+  tg_notify: '0',
+  tg_bot_token: '',
+  tg_chat_id: '',
+  notification_language: 'zh',
+  expire_reminder: '0',
+  expire_notification_time: '12',
+  traffic_alert_threshold: 80,
+  notification_webhook_enabled: false,
+  notification_webhook_url: '',
+  notification_webhook_method: 'POST',
+  notification_webhook_format: 'json',
+  notification_webhook_headers: '',
+  notification_webhook_body: '',
+  notification_template: '',
+  // Cloudflare & Global DDNS
+  cloudflare_account_id: '',
+  cloudflare_token: '',
+  cf_dns_enabled: false,
+  cf_dns_notify: true,
+  cf_dns_reuse_cf_token: true,
+  cf_dns_token: '',
+  cf_dns_zone_id: '',
+  // Security & Login
+  username: '',
+  password_configured: false,
+  password: '',
+  confirm_password: '',
+  jwt_secret: '',
+  turnstile_enabled: false,
+  turnstile_login_enabled: false,
+  turnstile_site_key: '',
+  turnstile_secret_key: '',
+  ua: 'cfsm',
+  app_password: '',
+  // Ping Nodes
+  custom_ct_name: '电信', custom_ct: '',
+  custom_cu_name: '联通', custom_cu: '',
+  custom_cm_name: '移动', custom_cm: '',
+  custom_bd_name: 'BGP', custom_bd: '',
+  node_1_name: 'Node 1', node_1: '',
+  node_2_name: 'Node 2', node_2: '',
+  node_3_name: 'Node 3', node_3: '',
+  node_4_name: 'Node 4', node_4: ''
+})
+
+const isTrue = (v) => v === true || v === 'true' || v === 1 || v === '1'
+
+const loadSettings = async () => {
+  loading.value = true
+  try {
+    const res = await adminPost({ action: 'get_settings' }, props.apiIndex)
+    if (res.error || !res.data?.settings) {
+      showAdminToast(res.error || 'Failed to load settings', 'error')
+      return
+    }
+    const s = res.data.settings
+    form.site_title = s.site_title || ''
+    form.display_mode = s.display_mode || 'table'
+    form.preferred_theme = s.preferred_theme || 'auto'
+    form.default_language = s.default_language || 'auto'
+    form.admin_theme = s.admin_theme || 'builtin'
+    form.custom_bg = s.custom_bg || ''
+    form.custom_bg_mobile = s.custom_bg_mobile || ''
+    form.favicon = s.favicon || ''
+    form.custom_head = s.custom_head || ''
+    form.custom_script = s.custom_script || ''
+    form.theme_options = typeof s.theme_options === 'string'
+      ? s.theme_options
+      : JSON.stringify(s.theme_options || {}, null, 2)
+    form.csp_static = s.csp_static || ''
+    form.csp_api = s.csp_api || ''
+    form.is_public = s.is_public !== 'false' && s.is_public !== false
+    form.auto_discovery = isTrue(s.auto_discovery)
+    form.show_price = s.show_price !== 'false' && s.show_price !== false
+    form.show_expire = s.show_expire !== 'false' && s.show_expire !== false
+    form.show_tf = s.show_tf !== 'false' && s.show_tf !== false
+    form.show_three_net_details = isTrue(s.show_three_net_details)
+    form.wss_report_enabled = isTrue(s.wss_report_enabled)
+    form.frontend_ws_timeout_minutes = Number(s.frontend_ws_timeout_minutes || 0)
+    form.long_history_points = Number(s.long_history_points || 120)
+    form.notification_timezone = s.notification_timezone || 'Asia/Shanghai'
+
+    form.tg_notify = String(s.tg_notify ?? '0')
+    form.tg_bot_token = s.tg_bot_token || ''
+    form.tg_chat_id = s.tg_chat_id || ''
+    form.notification_language = s.notification_language || 'zh'
+    form.expire_reminder = String(s.expire_reminder ?? '0')
+    form.expire_notification_time = String(s.expire_notification_time ?? '12')
+    form.traffic_alert_threshold = Number(s.traffic_alert_threshold ?? 80)
+    form.notification_webhook_enabled = isTrue(s.notification_webhook_enabled)
+    form.notification_webhook_url = s.notification_webhook_url || ''
+    form.notification_webhook_method = s.notification_webhook_method || 'POST'
+    form.notification_webhook_format = s.notification_webhook_format || 'json'
+    form.notification_webhook_headers = s.notification_webhook_headers || ''
+    form.notification_webhook_body = s.notification_webhook_body || ''
+    form.notification_template = s.notification_template || ''
+
+    form.cloudflare_account_id = s.cloudflare_account_id || ''
+    form.cloudflare_token = s.cloudflare_token || ''
+    form.cf_dns_enabled = isTrue(s.cf_dns_enabled)
+    form.cf_dns_notify = s.cf_dns_notify !== 'false' && s.cf_dns_notify !== false
+    form.cf_dns_reuse_cf_token = isTrue(s.cf_dns_reuse_cf_token)
+    form.cf_dns_token = s.cf_dns_token || ''
+    form.cf_dns_zone_id = s.cf_dns_zone_id || ''
+    adminGlobalDdnsEnabled.value = form.cf_dns_enabled
+
+    form.username = s.username || ''
+    form.password_configured = Boolean(s.password_configured)
+    form.password = ''
+    form.confirm_password = ''
+    form.jwt_secret = ''
+    form.turnstile_enabled = isTrue(s.turnstile_enabled)
+    form.turnstile_login_enabled = isTrue(s.turnstile_login_enabled)
+    form.turnstile_site_key = s.turnstile_site_key || ''
+    form.turnstile_secret_key = s.turnstile_secret_key || ''
+    form.ua = s.ua || 'cfsm'
+    form.app_password = s.app_password || ''
+
+    for (const k of ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4']) {
+      form[k] = s[k] || ''
+      form[`${k}_name`] = s[`${k}_name`] || form[`${k}_name`]
+    }
+
+    changePassword.value = !form.password_configured
+    emit('settings-loaded', { settings: s, apiSecret: res.data.api_secret || '' })
+  } finally {
+    loading.value = false
+  }
+}
+
+const loadPasskeys = async () => {
+  const res = await adminPost({ action: 'passkey_list' }, props.apiIndex)
+  if (!res.error && Array.isArray(res.data?.passkeys)) {
+    passkeys.value = res.data.passkeys
+  }
+}
+
+const registerPasskey = async () => {
+  if (passkeyBusy.value || !passkeySupported.value) return
+  passkeyBusy.value = true
+  try {
+    const { startRegistration } = await import('@simplewebauthn/browser')
+    const optRes = await adminPost({ action: 'passkey_register_options' }, props.apiIndex)
+    if (optRes.error || !optRes.data?.options) {
+      showAdminToast(optRes.error || 'Failed to prepare Passkey', 'error')
+      return
+    }
+    const credential = await startRegistration({ optionsJSON: optRes.data.options })
+    const verifyRes = await adminPost({
+      action: 'passkey_register_verify',
+      challenge_id: optRes.data.challenge_id,
+      name: passkeyName.value.trim() || 'Passkey',
+      credential
+    }, props.apiIndex)
+    if (verifyRes.error) {
+      showAdminToast(verifyRes.error, 'error')
+      return
+    }
+    passkeyName.value = ''
+    showAdminToast('Passkey ✓', 'success')
+    await loadPasskeys()
+  } catch (err) {
+    if (err?.name !== 'AbortError') showAdminToast(err?.message || 'Passkey failed', 'error')
+  } finally {
+    passkeyBusy.value = false
+  }
+}
+
+const deletePasskey = async (id) => {
+  if (passkeyBusy.value) return
+  passkeyBusy.value = true
+  try {
+    const res = await adminPost({ action: 'passkey_delete', id }, props.apiIndex)
+    if (res.error) showAdminToast(res.error, 'error')
+    else await loadPasskeys()
+  } finally {
+    passkeyBusy.value = false
+  }
+}
+
+const handleUpload = async (event, field, type) => {
+  const file = event?.target?.files?.[0]
+  if (!file) return
+  const res = await adminUploadImage(file, type, props.apiIndex)
+  if (res.error || !res.data?.url) {
+    showAdminToast(res.error || 'Upload failed', 'error')
+    return
+  }
+  form[field] = res.data.url
+  showAdminToast('Uploaded ✓', 'success')
+}
+
+const queryD1 = async () => {
+  if (d1Loading.value) return
+  d1Loading.value = true
+  try {
+    const res = await adminPost({
+      action: 'd1_usage',
+      cloudflare_account_id: form.cloudflare_account_id.trim(),
+      cloudflare_token: form.cloudflare_token.trim()
+    }, props.apiIndex)
+    if (res.error) {
+      showAdminToast(res.error, 'error')
+      return
+    }
+    d1Usage.value = res.data
+  } finally {
+    d1Loading.value = false
+  }
+}
+
+const testDdns = async () => {
+  if (testingDdns.value) return
+  testingDdns.value = true
+  ddnsTestStatus.value = null
+  try {
+    const tokenOverride = form.cf_dns_token.trim() || (form.cf_dns_reuse_cf_token ? form.cloudflare_token.trim() : '')
+    const res = await adminPost({
+      action: 'ddns_test',
+      cf_dns_token: tokenOverride,
+      cf_dns_zone_id: form.cf_dns_zone_id.trim()
+    }, props.apiIndex)
+    if (res.error || !res.data?.success) {
+      ddnsTestStatus.value = { ok: false, text: res.error || 'Connection failed' }
+      return
+    }
+    const zones = (res.data.zones || []).map(z => z.name).join(', ')
+    ddnsTestStatus.value = { ok: true, text: `OK · ${zones}` }
+  } finally {
+    testingDdns.value = false
+  }
+}
+
+const sendTestNotification = async () => {
+  if (testingNotify.value) return
+  testingNotify.value = true
+  try {
+    const res = await adminPost({
+      action: 'send_test_notification',
+      tg_bot_token: form.tg_bot_token,
+      tg_chat_id: form.tg_chat_id,
+      notification_timezone: form.notification_timezone,
+      notification_language: form.notification_language,
+      notification_webhook_enabled: form.notification_webhook_enabled ? 'true' : 'false',
+      notification_webhook_url: form.notification_webhook_url,
+      notification_webhook_method: form.notification_webhook_method,
+      notification_webhook_format: form.notification_webhook_format,
+      notification_webhook_headers: form.notification_webhook_headers,
+      notification_webhook_body: form.notification_webhook_body,
+      notification_template: form.notification_template
+    }, props.apiIndex)
+    if (res.error) showAdminToast(res.error, 'error')
+    else showAdminToast('Test notification sent ✓', 'success')
+  } finally {
+    testingNotify.value = false
+  }
+}
+
+const saveAllSettings = async () => {
+  if (saving.value) return
+  let parsedThemeOptions = {}
+  try {
+    const raw = String(form.theme_options || '').trim()
+    parsedThemeOptions = raw ? JSON.parse(raw) : {}
+  } catch {
+    showAdminToast('Invalid theme_options JSON', 'error')
+    return
+  }
+  if (changePassword.value && form.password && form.password !== form.confirm_password) {
+    showAdminToast('Passwords do not match', 'error')
+    return
+  }
+  saving.value = true
+  try {
+    const settingsPayload = {
+      site_title: form.site_title,
+      display_mode: form.display_mode,
+      preferred_theme: form.preferred_theme,
+      default_language: form.default_language,
+      admin_theme: form.admin_theme || 'builtin',
+      custom_bg: form.custom_bg,
+      custom_bg_mobile: form.custom_bg_mobile,
+      favicon: form.favicon,
+      custom_head: form.custom_head,
+      custom_script: form.custom_script,
+      csp_static: form.csp_static,
+      csp_api: form.csp_api,
+      appearance_options: { theme_options: parsedThemeOptions },
+      is_public: form.is_public ? 'true' : 'false',
+      auto_discovery: form.auto_discovery ? 'true' : 'false',
+      show_price: form.show_price ? 'true' : 'false',
+      show_expire: form.show_expire ? 'true' : 'false',
+      show_tf: form.show_tf ? 'true' : 'false',
+      show_three_net_details: form.show_three_net_details ? 'true' : 'false',
+      wss_report_enabled: form.wss_report_enabled ? 'true' : 'false',
+      frontend_ws_timeout_minutes: String(Math.max(0, Number(form.frontend_ws_timeout_minutes) || 0)),
+      long_history_points: String(Number(form.long_history_points) || 120),
+      notification_timezone: form.notification_timezone.trim() || 'Asia/Shanghai',
+      tg_notify: String(form.tg_notify || '0'),
+      tg_bot_token: form.tg_bot_token,
+      tg_chat_id: form.tg_chat_id,
+      notification_language: form.notification_language,
+      expire_reminder: String(form.expire_reminder || '0'),
+      expire_notification_time: String(form.expire_notification_time || '12'),
+      traffic_alert_threshold: String(Math.max(0, Math.min(100, Number(form.traffic_alert_threshold) || 0))),
+      notification_webhook_enabled: form.notification_webhook_enabled ? 'true' : 'false',
+      notification_webhook_url: form.notification_webhook_url,
+      notification_webhook_method: form.notification_webhook_method,
+      notification_webhook_format: form.notification_webhook_format,
+      notification_webhook_headers: form.notification_webhook_headers,
+      notification_webhook_body: form.notification_webhook_body,
+      notification_template: form.notification_template,
+      cloudflare_account_id: form.cloudflare_account_id.trim(),
+      cloudflare_token: form.cloudflare_token.trim(),
+      cf_dns_enabled: form.cf_dns_enabled ? 'true' : 'false',
+      cf_dns_notify: form.cf_dns_notify ? 'true' : 'false',
+      cf_dns_reuse_cf_token: form.cf_dns_reuse_cf_token ? 'true' : 'false',
+      cf_dns_token: form.cf_dns_token.trim(),
+      cf_dns_zone_id: form.cf_dns_zone_id.trim(),
+      username: form.username.trim(),
+      turnstile_enabled: form.turnstile_enabled ? 'true' : 'false',
+      turnstile_login_enabled: form.turnstile_login_enabled ? 'true' : 'false',
+      turnstile_site_key: form.turnstile_site_key.trim(),
+      turnstile_secret_key: form.turnstile_secret_key.trim(),
+      ua: form.ua.trim() || 'cfsm',
+      app_password: form.app_password.trim(),
+      custom_ct_name: form.custom_ct_name, custom_ct: form.custom_ct,
+      custom_cu_name: form.custom_cu_name, custom_cu: form.custom_cu,
+      custom_cm_name: form.custom_cm_name, custom_cm: form.custom_cm,
+      custom_bd_name: form.custom_bd_name, custom_bd: form.custom_bd,
+      node_1_name: form.node_1_name, node_1: form.node_1,
+      node_2_name: form.node_2_name, node_2: form.node_2,
+      node_3_name: form.node_3_name, node_3: form.node_3,
+      node_4_name: form.node_4_name, node_4: form.node_4
+    }
+    if (changePassword.value && form.password) settingsPayload.password = form.password
+    if (form.jwt_secret.trim()) settingsPayload.jwt_secret = form.jwt_secret.trim()
+
+    const res = await adminPost({ action: 'save_settings', settings: settingsPayload }, props.apiIndex)
+    if (res.error) {
+      showAdminToast(res.error, 'error')
+      return
+    }
+    adminGlobalDdnsEnabled.value = form.cf_dns_enabled
+    showAdminToast(t('settingsSavedToast'), 'success')
+    await loadSettings()
+  } finally {
+    saving.value = false
+  }
+}
+
+watch(() => props.apiIndex, () => {
+  loadSettings()
+  loadPasskeys()
+})
+
+onMounted(() => {
+  loadSettings()
+  loadPasskeys()
+})
+</script>
+
+<template>
+  <div class="flex min-h-[calc(100vh-56px)] flex-col">
+    <div class="mx-auto w-full max-w-[880px] flex-1 space-y-5 px-4 py-6 pb-24 sm:px-6">
+      <div v-if="loading" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
+        <Icon icon="tabler:loader-2" width="18" height="18" class="animate-spin text-emerald-500" />
+        <span>{{ t('loading') }}</span>
+      </div>
+
+      <template v-else>
+        <!-- ==================== 1. APPEARANCE & DISPLAY ==================== -->
+        <template v-if="activeSettingsSection === 'display'">
+          <div>
+            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsDisplay') }}</h1>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('settingsTimezoneTip') }}</p>
+          </div>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsSiteTitle') }}</label>
+                <input v-model="form.site_title" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground focus:border-emerald-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTimezone') }}</label>
+                <input v-model.trim="form.notification_timezone" type="text" placeholder="Asia/Shanghai" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsDisplayMode') }}</label>
+                <select v-model="form.display_mode" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground focus:border-emerald-500 focus:outline-none">
+                  <option value="table">Table</option>
+                  <option value="bar">Bar</option>
+                  <option value="ring">Ring</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsDefaultTheme') }}</label>
+                  <select v-model="form.preferred_theme" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground">
+                    <option value="auto">Auto</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsDefaultLang') }}</label>
+                  <select v-model="form.default_language" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground">
+                    <option value="auto">Auto</option>
+                    <option value="zh">简体中文</option>
+                    <option value="zh-TW">繁體中文</option>
+                    <option value="en">English</option>
+                    <option value="ja">日本語</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-4 sm:grid-cols-2">
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsPublicAccess') }}</span>
+                <input v-model="form.is_public" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsAutoDiscovery') }}</span>
+                <input v-model="form.auto_discovery" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsShowPrice') }}</span>
+                <input v-model="form.show_price" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsShowExpire') }}</span>
+                <input v-model="form.show_expire" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsShowTf') }}</span>
+                <input v-model="form.show_tf" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
+                <span class="font-medium text-foreground">{{ t('settingsShowThreeNet') }}</span>
+                <input v-model="form.show_three_net_details" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5 sm:col-span-2">
+                <span class="font-medium text-foreground">{{ t('settingsWssEnabled') }}</span>
+                <input v-model="form.wss_report_enabled" type="checkbox" class="size-4 accent-emerald-600">
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsWsTimeout') }}</label>
+                <input v-model.number="form.frontend_ws_timeout_minutes" type="number" min="0" max="1440" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsHistoryPoints') }}</label>
+                <select v-model.number="form.long_history_points" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-foreground">
+                  <option :value="60">60</option><option :value="120">120</option><option :value="180">180</option><option :value="240">240</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <div class="space-y-3">
+              <div v-for="item in [
+                { field: 'custom_bg', label: t('settingsBgDesktop'), type: 'bg' },
+                { field: 'custom_bg_mobile', label: t('settingsBgMobile'), type: 'bg_mobile' },
+                { field: 'favicon', label: t('settingsFavicon'), type: 'favicon' }
+              ]" :key="item.field">
+                <label class="mb-1 block font-medium text-foreground">{{ item.label }}</label>
+                <div class="flex gap-2">
+                  <input v-model="form[item.field]" type="text" placeholder="https://..." class="h-9 flex-1 rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+                  <label class="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-3 font-medium text-foreground hover:bg-muted">
+                    <Icon icon="tabler:upload" width="14" height="14" />
+                    <span>{{ t('settingsUploadBtn') }}</span>
+                    <input type="file" accept="image/*,.ico" class="hidden" @change="e => handleUpload(e, item.field, item.type)">
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspStatic') }}</label><input v-model="form.csp_static" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspApi') }}</label><input v-model="form.csp_api" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+            </div>
+            <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsThemeOptionsJson') }}</label><textarea v-model="form.theme_options" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCustomHead') }}</label><textarea v-model="form.custom_head" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCustomScript') }}</label><textarea v-model="form.custom_script" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+            </div>
+          </section>
+        </template>
+
+        <!-- ==================== 2. NOTIFICATIONS & ALERTS ==================== -->
+        <template v-else-if="activeSettingsSection === 'notifications'">
+          <div>
+            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsNotifications') }}</h1>
+          </div>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsOfflineNotify') }}</label>
+                <input v-model="form.tg_notify" type="number" min="0" max="30" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsExpireReminder') }}</label>
+                <input v-model="form.expire_reminder" type="number" min="0" max="365" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTrafficThreshold') }}</label>
+                <input v-model.number="form.traffic_alert_threshold" type="number" min="0" max="100" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgBotToken') }}</label>
+                <div class="relative">
+                  <input v-model="form.tg_bot_token" :type="secretVisible.tgToken ? 'text' : 'password'" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground">
+                  <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.tgToken = !secretVisible.tgToken">
+                    <Icon :icon="secretVisible.tgToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgChatId') }}</label>
+                <input v-model="form.tg_chat_id" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsNotifyLang') }}</label>
+                <select v-model="form.notification_language" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground">
+                  <option value="zh">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option>
+                </select>
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsExpireTime') }}</label>
+                <input v-model="form.expire_notification_time" type="text" placeholder="12" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+              </div>
+            </div>
+
+            <div class="space-y-3 border-t border-border/60 pt-4">
+              <label class="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                <input v-model="form.notification_webhook_enabled" type="checkbox" class="size-4 accent-emerald-600">
+                <span>{{ t('settingsWebhookEnabled') }}</span>
+              </label>
+              <template v-if="form.notification_webhook_enabled">
+                <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookUrl') }}</label><input v-model="form.notification_webhook_url" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookMethod') }}</label><select v-model="form.notification_webhook_method" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground"><option value="POST">POST</option><option value="GET">GET</option></select></div>
+                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookFormat') }}</label><select v-model="form.notification_webhook_format" class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-foreground"><option value="json">JSON</option><option value="form">Form</option><option value="text">Text</option></select></div>
+                </div>
+                <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookHeaders') }}</label><textarea v-model="form.notification_webhook_headers" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+                <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookBody') }}</label><textarea v-model="form.notification_webhook_body" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+              </template>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsNotifyTemplate') }}</label><textarea v-model="form.notification_template" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+              <div>
+                <button type="button" :disabled="testingNotify" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 font-medium text-foreground hover:bg-muted disabled:opacity-50" @click="sendTestNotification">
+                  <Icon icon="tabler:send" width="14" height="14" />
+                  <span>{{ testingNotify ? '...' : t('settingsTestNotifyBtn') }}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <!-- ==================== 3. CLOUDFLARE & GLOBAL DDNS (Stitch Screen 2) ==================== -->
+        <template v-else-if="activeSettingsSection === 'cloudflare'">
+          <div>
+            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsCloudflare') }}</h1>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('cfDdnsGlobalDesc') }}</p>
+          </div>
+
+          <!-- Card 1: Cloudflare D1 Quota -->
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <div class="border-b border-border/60 pb-3.5">
+              <h2 class="text-sm font-bold text-foreground">{{ t('cfD1CardTitle') }}</h2>
+              <p class="mt-0.5 text-muted-foreground">{{ t('cfD1CardDesc') }}</p>
+            </div>
+
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">Cloudflare Account ID</label>
+              <input v-model.trim="form.cloudflare_account_id" type="text" autocomplete="off" placeholder="32-char Account ID" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+            </div>
+
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">Cloudflare API Token</label>
+              <div class="relative">
+                <input v-model.trim="form.cloudflare_token" :type="secretVisible.cfToken ? 'text' : 'password'" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.cfToken = !secretVisible.cfToken">
+                  <Icon :icon="secretVisible.cfToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button type="button" :disabled="d1Loading" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 font-medium text-foreground hover:bg-muted disabled:opacity-50" @click="queryD1">
+                <Icon icon="tabler:chart-line" width="15" height="15" />
+                <span>{{ d1Loading ? '...' : t('cfQueryQuotaBtn') }}</span>
+              </button>
+              <span v-if="d1Usage" class="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1 font-mono text-[11px] text-foreground">
+                <span class="size-1.5 rounded-full bg-emerald-500" />
+                <span>Read: {{ d1Usage.rows_read ?? d1Usage.read ?? '-' }} · Write: {{ d1Usage.rows_written ?? d1Usage.write ?? '-' }}</span>
+              </span>
+            </div>
+          </section>
+
+          <!-- Card 2: Cloudflare DNS Auto-Update (Global Only — Per-Node lives in Servers!) -->
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <div class="border-b border-border/60 pb-3.5">
+              <h2 class="text-sm font-bold text-foreground">{{ t('cfDdnsGlobalTitle') }}</h2>
+              <p class="mt-0.5 text-muted-foreground">{{ t('cfDdnsGlobalDesc') }}</p>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 border-b border-border/50 pb-4">
+              <div>
+                <div class="font-semibold text-foreground">{{ t('cfDdnsEnableGlobal') }}</div>
+                <p class="mt-0.5 text-muted-foreground">{{ t('cfDdnsEnableGlobalSub') }}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="form.cf_dns_enabled"
+                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="form.cf_dns_enabled ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'"
+                @click="form.cf_dns_enabled = !form.cf_dns_enabled"
+              >
+                <span class="inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform" :class="form.cf_dns_enabled ? 'translate-x-4.5' : 'translate-x-1'" />
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 border-b border-border/50 pb-4">
+              <div>
+                <div class="font-semibold text-foreground">{{ t('cfDdnsNotifyGlobal') }}</div>
+                <p class="mt-0.5 text-muted-foreground">{{ t('cfDdnsNotifyGlobalSub') }}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="form.cf_dns_notify"
+                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="form.cf_dns_notify ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'"
+                @click="form.cf_dns_notify = !form.cf_dns_notify"
+              >
+                <span class="inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform" :class="form.cf_dns_notify ? 'translate-x-4.5' : 'translate-x-1'" />
+              </button>
+            </div>
+
+            <label class="flex cursor-pointer items-start gap-2.5 pt-1">
+              <input v-model="form.cf_dns_reuse_cf_token" type="checkbox" class="mt-0.5 size-4 rounded accent-emerald-600">
+              <span>
+                <span class="block font-semibold text-foreground">{{ t('cfDdnsReuseToken') }}</span>
+                <span class="mt-0.5 block text-muted-foreground">{{ t('cfDdnsReuseTokenSub') }}</span>
+              </span>
+            </label>
+
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">{{ t('cfDdnsTokenLabel') }}</label>
+              <div class="relative">
+                <input v-model.trim="form.cf_dns_token" :type="secretVisible.cfDnsToken ? 'text' : 'password'" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.cfDnsToken = !secretVisible.cfDnsToken">
+                  <Icon :icon="secretVisible.cfDnsToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">{{ t('cfDdnsZoneIdLabel') }}</label>
+              <input v-model.trim="form.cf_dns_zone_id" type="text" autocomplete="off" placeholder="Auto-detect by domain when empty" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button type="button" :disabled="testingDdns" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 font-medium text-foreground hover:bg-muted disabled:opacity-50" @click="testDdns">
+                <Icon icon="tabler:plug-connected" width="15" height="15" />
+                <span>{{ testingDdns ? '...' : t('cfDdnsTestBtn') }}</span>
+              </button>
+              <span
+                v-if="ddnsTestStatus"
+                class="inline-flex items-center gap-1.5 text-xs font-medium"
+                :class="ddnsTestStatus.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'"
+              >
+                <Icon :icon="ddnsTestStatus.ok ? 'tabler:circle-check' : 'tabler:alert-circle'" width="15" height="15" />
+                <span>{{ ddnsTestStatus.text }}</span>
+              </span>
+            </div>
+
+            <!-- Per-node management redirect callout (matching Stitch Screen 2) -->
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-accent px-4 py-3 text-accent-foreground">
+              <span class="flex items-center gap-2 font-medium">
+                <Icon icon="tabler:info-circle" width="16" height="16" class="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>{{ t('cfDdnsPerNodeCallout') }}</span>
+              </span>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                @click="emit('go-servers')"
+              >
+                <span>{{ t('cfDdnsGoServersBtn') }}</span>
+                <Icon icon="tabler:arrow-right" width="14" height="14" />
+              </button>
+            </div>
+          </section>
+        </template>
+
+        <!-- ==================== 4. SECURITY & LOGIN (incl. Passkey Manager) ==================== -->
+        <template v-else-if="activeSettingsSection === 'security'">
+          <div>
+            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsSecurity') }}</h1>
+          </div>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secAdminUserTitle') }}</h2>
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">{{ t('adminUsername') }}</label>
+              <input v-model="form.username" type="text" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground">
+            </div>
+            <div>
+              <button type="button" class="h-8 rounded-lg border border-border bg-card px-3 font-medium text-foreground hover:bg-muted" @click="changePassword = !changePassword">
+                {{ t('secChangePasswordBtn') }}
+              </button>
+            </div>
+            <div v-if="changePassword" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secNewPassword') }}</label><input v-model="form.password" type="password" autocomplete="new-password" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secConfirmPassword') }}</label><input v-model="form.confirm_password" type="password" autocomplete="new-password" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground"></div>
+            </div>
+          </section>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secPasskeyTitle') }}</h2>
+            <div class="flex flex-wrap gap-2">
+              <input v-model.trim="passkeyName" type="text" :placeholder="t('secPasskeyNamePlaceholder')" class="h-9 flex-1 rounded-lg border border-input bg-background px-3 text-foreground">
+              <button type="button" :disabled="passkeyBusy || !passkeySupported" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950" @click="registerPasskey">
+                <Icon icon="tabler:fingerprint" width="15" height="15" />
+                <span>{{ t('secPasskeyAddBtn') }}</span>
+              </button>
+            </div>
+            <p v-if="!passkeys.length" class="text-muted-foreground">{{ t('secPasskeyEmpty') }}</p>
+            <ul v-else class="divide-y divide-border/60 rounded-lg border border-border/70">
+              <li v-for="pk in passkeys" :key="pk.id" class="flex items-center justify-between px-3.5 py-2.5">
+                <div>
+                  <div class="font-medium text-foreground">{{ pk.name || pk.id }}</div>
+                  <div class="font-mono text-[11px] text-muted-foreground">{{ pk.created_at ? new Date(pk.created_at).toLocaleString() : '' }}</div>
+                </div>
+                <button type="button" class="rounded-md px-2 py-1 text-rose-500 hover:bg-rose-500/10" @click="deletePasskey(pk.id)">{{ t('deleteBtn') }}</button>
+              </li>
+            </ul>
+          </section>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs">
+            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secAdvancedTitle') }}</h2>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5"><span class="font-medium text-foreground">{{ t('secTurnstileGlobal') }}</span><input v-model="form.turnstile_enabled" type="checkbox" class="size-4 accent-emerald-600"></label>
+              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5"><span class="font-medium text-foreground">{{ t('secTurnstileLogin') }}</span><input v-model="form.turnstile_login_enabled" type="checkbox" class="size-4 accent-emerald-600"></label>
+            </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSiteKey') }}</label><input v-model="form.turnstile_site_key" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }}</label><input v-model="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secCustomUa') }}</label><input v-model="form.ua" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('secAppPassword') }}</label><input v-model="form.app_password" :type="secretVisible.appPassword ? 'text' : 'password'" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+            </div>
+            <div>
+              <label class="mb-1 block font-medium text-foreground">{{ t('secJwtSecret') }}</label>
+              <input v-model="form.jwt_secret" type="password" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+            </div>
+          </section>
+        </template>
+
+        <!-- ==================== 5. PING NODES ==================== -->
+        <template v-else-if="activeSettingsSection === 'ping'">
+          <div>
+            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('pingNodesTitle') }}</h1>
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('pingNodesDesc') }}</p>
+          </div>
+
+          <section class="rounded-xl border border-border bg-card p-6 space-y-3 text-xs">
+            <div
+              v-for="field in ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4']"
+              :key="field"
+              class="grid grid-cols-1 items-center gap-2 sm:grid-cols-[150px_1fr]"
+            >
+              <input v-model.trim="form[`${field}_name`]" type="text" class="h-9 rounded-lg border border-input bg-background px-3 font-medium text-foreground">
+              <input v-model.trim="form[field]" type="text" placeholder="host[:port]" class="h-9 rounded-lg border border-input bg-background px-3 font-mono text-foreground">
+            </div>
+          </section>
+        </template>
+      </template>
+    </div>
+
+    <!-- Sticky Bottom Frosted Glass Save Bar (Stitch Screen 2) -->
+    <div class="emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 py-3 sm:px-6">
+      <div class="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3">
+        <span class="flex items-center gap-2 text-xs text-muted-foreground">
+          <span class="size-2 rounded-full bg-emerald-500" />
+          <span>{{ t('settingsUnsavedHint') }}</span>
+        </span>
+        <div class="flex items-center gap-2.5">
+          <button
+            type="button"
+            :disabled="loading || saving"
+            class="h-9 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            @click="loadSettings"
+          >
+            {{ t('settingsDiscardBtn') }}
+          </button>
+          <button
+            type="button"
+            :disabled="loading || saving"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+            @click="saveAllSettings"
+          >
+            <Icon v-if="saving" icon="tabler:loader-2" width="15" height="15" class="animate-spin" />
+            <span>{{ t('settingsSaveAllBtn') }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
