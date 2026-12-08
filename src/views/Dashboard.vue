@@ -704,6 +704,15 @@ const handleSyncDdns = async (server) => {
 
 const handleSyncAllDdns = async () => {
   if (syncingAllDdns.value) return
+  const enabledCount = servers.value.filter(s => s.ddns?.enabled && String(s.ddns?.domain || '').trim()).length
+  if (enabledCount === 0) {
+    showAdminToast(t('ddnsSyncAllNoEnabled'), 'error')
+    return
+  }
+  const confirmMsg = String(t('ddnsSyncAllConfirm') || '').replace('{count}', String(enabledCount))
+  if (typeof window !== 'undefined' && confirmMsg && !window.confirm(confirmMsg)) {
+    return
+  }
   syncingAllDdns.value = true
   try {
     const { adminPost } = await getAdminApi()
@@ -914,6 +923,7 @@ const handleServerMutated = async () => {
             <button
               type="button"
               :disabled="syncingAllDdns"
+              :title="t('syncAllDdnsTip')"
               class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-55"
               @click="handleSyncAllDdns"
             >

@@ -259,6 +259,9 @@ export default {
   ddnsSavedToast: 'DDNS 配置已保存',
   ddnsSyncSuccessToast: 'DNS 记录同步成功',
   ddnsSyncAllDoneToast: '全部启用节点 DDNS 同步完成',
+  syncAllDdnsTip: '对所有已启用 DDNS 的节点执行强制写入（每台均触发 Cloudflare DNS PUT 与 D1 状态/审计写入）',
+  ddnsSyncAllConfirm: '确认对 {count} 台已启用 DDNS 的节点执行全量强制同步吗？每台节点都会触发 Cloudflare DNS 写入（PUT）与 D1 状态/审计写入。',
+  ddnsSyncAllNoEnabled: '当前没有已启用且配置了域名的 DDNS 节点',
   ddnsGlobalDisabledBanner: '全局 Cloudflare DDNS 自动更新当前处于关闭状态，可前往「系统设置 → Cloudflare 与 DDNS」开启。',
 
   // Server Modals (Add / Edit / Batch / Copy / AutoDiscovery / Delete)

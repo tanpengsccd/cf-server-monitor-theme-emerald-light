@@ -259,6 +259,9 @@ export default {
   ddnsSavedToast: 'DDNS config saved',
   ddnsSyncSuccessToast: 'DNS record synced',
   ddnsSyncAllDoneToast: 'Bulk DDNS sync completed',
+  syncAllDdnsTip: 'Force-writes DNS records for all DDNS-enabled nodes (triggers Cloudflare DNS PUT and D1 state/audit writes per node)',
+  ddnsSyncAllConfirm: 'Force-sync all {count} DDNS-enabled nodes now? Each node will trigger Cloudflare DNS PUT requests and D1 state/audit writes.',
+  ddnsSyncAllNoEnabled: 'No DDNS-enabled nodes with a configured domain found',
   ddnsGlobalDisabledBanner: 'Global Cloudflare DDNS auto-update is currently OFF. Enable it under Settings → Cloudflare & DDNS.',
 
   // Server Modals
