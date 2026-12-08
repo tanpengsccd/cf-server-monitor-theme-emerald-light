@@ -353,6 +353,13 @@ export default {
   settingsThemeOptionsJson: 'Theme Options (JSON)',
   settingsCspStatic: 'CSP Static Origins',
   settingsCspApi: 'CSP API Origins',
+  settingsCspFrameAncestors: 'Visitor Embed Allowlist (frame-ancestors)',
+  settingsCspFrameAncestorsHint: 'Comma-separated https:// origins (e.g. https://panel.example.com). Leave empty to block all iframe embedding (does not open /admin).',
+  settingsCspAdminFrameAncestors: 'Admin /admin Embed Allowlist',
+  settingsCspAdminFrameAncestorsHint: 'Independently controls iframe embedding for /admin and /#/admin. Strongly recommended to leave empty (deny by default).',
+  adminEmbedBlockedTitle: 'Admin Console Embedding Blocked',
+  adminEmbedBlockedDesc: 'This site has not allowlisted the parent origin to embed /admin inside an iframe.',
+  openInNewTab: 'Open in New Tab',
 
   // Notifications
   settingsOfflineNotify: 'Offline Alert Delay (min, 0=off)',

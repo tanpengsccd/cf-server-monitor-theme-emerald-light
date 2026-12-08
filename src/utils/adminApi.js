@@ -11,6 +11,8 @@ export const APPEARANCE_FIELDS = [
   'custom_script',
   'csp_static',
   'csp_api',
+  'csp_frame_ancestors',
+  'csp_admin_frame_ancestors',
   'display_mode',
   'preferred_theme',
   'default_language',

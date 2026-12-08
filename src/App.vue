@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, defineAsyncComponent, onMounted, provide, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppFooter from './components/AppFooter.vue'
 import AppHeader from './components/AppHeader.vue'
@@ -8,11 +8,23 @@ import TurnstileGate from './components/TurnstileGate.vue'
 import { useAdminSession } from './composables/useAdminSession.js'
 import { applyServerClientDefaults } from './composables/useClientPreferences.js'
 import { applyServerPerfDefaults } from './composables/usePerformanceSettings.js'
-import { applyDefaultTheme, useTheme } from './composables/useTheme.js'
+import { applyDefaultTheme, applyEmbedThemeOverride, useTheme } from './composables/useTheme.js'
 import { applyServerThemeOptions } from './composables/useThemeOptions.js'
 import { loadSiteConfigsOnce, normalizeLiveSocketTimeoutMinutes, resetConfigCache } from './utils/api.js'
 import { getInitialTitle, hasMultipleApiBases } from './utils/config.js'
 import { DEFAULT_SITE_TITLE } from './utils/constants.js'
+import {
+  EMBED_MSG_CLOSE,
+  EMBED_MSG_PING,
+  EMBED_MSG_READY,
+  EMBED_MSG_THEME,
+  isAdminEmbedBlocked,
+  isEmbeddedFrame,
+  isOriginAllowed,
+  normalizeEmbedTheme,
+  parseEmbedParams,
+  postToEmbedParent
+} from './utils/embed.js'
 import { registerTurnstileChallengeHandler } from './utils/http.js'
 import { applyDefaultLanguage, t } from './utils/i18n.js'
 import { isTruthyConfig } from './utils/turnstile.js'
@@ -45,6 +57,41 @@ const wsTimeoutMinutes = ref(0)
 const wsStatus = ref('disconnected')
 const probeNameConfig = ref({})
 const routeRefreshKey = ref(0)
+const embedAllowedOrigins = ref([])
+const adminEmbedAllowedOrigins = ref([])
+const embeddedFrame = isEmbeddedFrame()
+const embedParams = computed(() => parseEmbedParams(route.query))
+const embedMode = computed(() => embedParams.value.embed)
+const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'))
+const adminEmbedBlocked = computed(() =>
+  isAdminEmbedBlocked({
+    embedded: embeddedFrame,
+    isAdminRoute: isAdminRoute.value,
+    adminEmbedOrigins: adminEmbedAllowedOrigins.value
+  })
+)
+
+const activeEmbedOrigins = computed(() =>
+  isAdminRoute.value ? adminEmbedAllowedOrigins.value : embedAllowedOrigins.value
+)
+
+const notifyEmbedReady = (extra = {}) => {
+  if (!embeddedFrame) return
+  postToEmbedParent(
+    {
+      type: EMBED_MSG_READY,
+      embed: embedMode.value,
+      route: route.fullPath,
+      ...extra
+    },
+    activeEmbedOrigins.value
+  )
+}
+
+const openStandaloneCurrentUrl = () => {
+  if (typeof window === 'undefined') return
+  window.open(window.location.href.replace(/([?&])embed=[^&]*&?/i, '$1').replace(/[?&]$/, ''), '_blank', 'noopener,noreferrer')
+}
 
 const setWsStatus = (status) => {
   wsStatus.value = status
@@ -63,6 +110,8 @@ const applyConfigResults = (configs) => {
   wsTimeoutMinutes.value = normalizeLiveSocketTimeoutMinutes(primary.frontend_ws_timeout_minutes)
   turnstileSiteKey.value = String(primary.turnstile_site_key || '').trim()
   turnstileLoginEnabled.value = isTruthyConfig(primary.turnstile_login_enabled) || isTruthyConfig(primary.turnstile_enabled)
+  embedAllowedOrigins.value = Array.isArray(primary.embed_allowed_origins) ? primary.embed_allowed_origins : []
+  adminEmbedAllowedOrigins.value = Array.isArray(primary.admin_embed_allowed_origins) ? primary.admin_embed_allowed_origins : []
 
   // Title, theme, language, and probe labels strictly driven by /api/config
   if (!hasMultipleApiBases() && primary.site_title) {
@@ -70,6 +119,9 @@ const applyConfigResults = (configs) => {
     document.title = primary.site_title
   }
   applyDefaultTheme(primary.preferred_theme)
+  if (embedParams.value.theme) {
+    applyEmbedThemeOverride(embedParams.value.theme)
+  }
   applyDefaultLanguage(primary.default_language)
 
   applyServerThemeOptions(primary.theme_options)
@@ -155,6 +207,8 @@ provide('appState', {
   setWsStatus,
   serverVersion,
   probeNameConfig,
+  embedMode,
+  notifyEmbedReady,
   onAdminLoggedIn,
   onAdminLogout
 })
@@ -174,12 +228,59 @@ registerTurnstileChallengeHandler(() => {
   }
 })
 
+watch(
+  () => embedParams.value.theme,
+  (nextTheme) => {
+    if (nextTheme) {
+      applyEmbedThemeOverride(nextTheme)
+    }
+  },
+  { immediate: true }
+)
+
+const handleParentMessage = (event) => {
+  if (!embeddedFrame) return
+  const selfOrigin = typeof window !== 'undefined' ? window.location.origin : ''
+  const allowed = activeEmbedOrigins.value
+  if (!isOriginAllowed(event.origin, allowed, selfOrigin)) return
+  const msg = event.data
+  if (!msg || typeof msg !== 'object') return
+  if (msg.type === EMBED_MSG_THEME) {
+    const next = normalizeEmbedTheme(msg.theme)
+    if (next) applyEmbedThemeOverride(next)
+  } else if (msg.type === EMBED_MSG_PING) {
+    notifyEmbedReady()
+  }
+}
+
+const handleEmbedKeydown = (e) => {
+  if (!embeddedFrame || !embedMode.value || e.key !== 'Escape') return
+  const tag = String(e.target?.tagName || '').toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+  postToEmbedParent({ type: EMBED_MSG_CLOSE }, activeEmbedOrigins.value)
+}
+
 onMounted(() => {
-  bootstrap({ forceVerify: false })
+  if (embeddedFrame) {
+    window.addEventListener('message', handleParentMessage)
+    window.addEventListener('keydown', handleEmbedKeydown)
+  }
+  bootstrap({ forceVerify: false }).then(() => {
+    if (configReady.value && !adminEmbedBlocked.value) {
+      notifyEmbedReady()
+    }
+  })
 })
 
-const showApp = computed(() => configReady.value && !needsTurnstile.value && !configError.value)
-const showAdminChrome = computed(() => showApp.value && isLoggedIn.value && !visitorPreviewMode.value)
+onBeforeUnmount(() => {
+  if (embeddedFrame) {
+    window.removeEventListener('message', handleParentMessage)
+    window.removeEventListener('keydown', handleEmbedKeydown)
+  }
+})
+
+const showApp = computed(() => configReady.value && !needsTurnstile.value && !configError.value && !adminEmbedBlocked.value)
+const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLoggedIn.value && !visitorPreviewMode.value)
 </script>
 
 <template>
@@ -200,15 +301,38 @@ const showAdminChrome = computed(() => showApp.value && isLoggedIn.value && !vis
       :class="showAdminChrome ? (sidebarExpanded ? 'md:pl-[240px]' : 'md:pl-[60px]') : ''"
     >
       <AppHeader
+        v-if="!embedMode"
         :site-title="siteTitle"
         :is-logged-in="isLoggedIn"
         :ws-status="wsStatus"
         :show-admin-chrome="showAdminChrome"
       />
 
+      <!-- Embedded /#/admin Guard (blocks hash-route bypass unless admin allowlist permits parent origin) -->
+      <div
+        v-if="adminEmbedBlocked"
+        class="mx-auto my-14 max-w-lg px-4"
+      >
+        <div class="emerald-surface space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-5 text-xs">
+          <div class="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-300">
+            <Icon icon="tabler:shield-lock" width="18" height="18" />
+            <span>{{ t('adminEmbedBlockedTitle') }}</span>
+          </div>
+          <p class="text-muted-foreground">{{ t('adminEmbedBlockedDesc') }}</p>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+            @click="openStandaloneCurrentUrl"
+          >
+            <Icon icon="tabler:external-link" width="14" height="14" />
+            <span>{{ t('openInNewTab') }}</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Turnstile Verification Gate (only when turnstile_enabled === true && !verified) -->
       <TurnstileGate
-        v-if="needsTurnstile && turnstileSiteKey"
+        v-else-if="needsTurnstile && turnstileSiteKey"
         :site-key="turnstileSiteKey"
         @verified="handleTurnstileVerified"
       />
@@ -243,7 +367,7 @@ const showAdminChrome = computed(() => showApp.value && isLoggedIn.value && !vis
         <span>{{ t('loading') }}</span>
       </div>
 
-      <AppFooter :server-version="serverVersion" />
+      <AppFooter v-if="!embedMode" :server-version="serverVersion" />
     </div>
 
     <!-- Global Emerald Admin Toast Notification -->

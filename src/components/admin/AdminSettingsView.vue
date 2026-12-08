@@ -58,6 +58,8 @@ const form = reactive({
   theme_options: '{}',
   csp_static: '',
   csp_api: '',
+  csp_frame_ancestors: '',
+  csp_admin_frame_ancestors: '',
   is_public: true,
   auto_discovery: false,
   show_price: true,
@@ -250,6 +252,8 @@ const loadSettings = async () => {
       : JSON.stringify(s.theme_options || {}, null, 2)
     form.csp_static = s.csp_static || ''
     form.csp_api = s.csp_api || ''
+    form.csp_frame_ancestors = s.csp_frame_ancestors || ''
+    form.csp_admin_frame_ancestors = s.csp_admin_frame_ancestors || ''
     form.is_public = s.is_public !== 'false' && s.is_public !== false
     form.auto_discovery = isTrue(s.auto_discovery)
     form.show_price = s.show_price !== 'false' && s.show_price !== false
@@ -469,6 +473,8 @@ const saveAllSettings = async () => {
       custom_script: form.custom_script,
       csp_static: form.csp_static,
       csp_api: form.csp_api,
+      csp_frame_ancestors: form.csp_frame_ancestors,
+      csp_admin_frame_ancestors: form.csp_admin_frame_ancestors,
       appearance_options: { theme_options: parsedThemeOptions },
       is_public: form.is_public ? 'true' : 'false',
       auto_discovery: form.auto_discovery ? 'true' : 'false',
@@ -717,6 +723,32 @@ onMounted(() => {
             <div class="grid grid-cols-1 gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
               <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspStatic') }}</label><input v-model="form.csp_static" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
               <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspApi') }}</label><input v-model="form.csp_api" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+            </div>
+            <div
+              data-setting-id="csp_frame_ancestors"
+              class="grid grid-cols-1 gap-4 rounded-xl border border-border/70 bg-muted/25 p-3.5 sm:grid-cols-2"
+              :class="highlightRing('csp_frame_ancestors')"
+            >
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspFrameAncestors') }}</label>
+                <input
+                  v-model="form.csp_frame_ancestors"
+                  type="text"
+                  placeholder="https://panel.example.com"
+                  class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"
+                >
+                <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ t('settingsCspFrameAncestorsHint') }}</p>
+              </div>
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspAdminFrameAncestors') }}</label>
+                <input
+                  v-model="form.csp_admin_frame_ancestors"
+                  type="text"
+                  placeholder="默认留空 = 严禁嵌入 /admin"
+                  class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"
+                >
+                <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ t('settingsCspAdminFrameAncestorsHint') }}</p>
+              </div>
             </div>
             <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsThemeOptionsJson') }}</label><textarea v-model="form.theme_options" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

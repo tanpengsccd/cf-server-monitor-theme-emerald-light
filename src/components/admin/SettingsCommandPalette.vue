@@ -207,6 +207,20 @@ const CATALOG = [
     badgeType: 'input',
     keywords: 'background favicon csp head script theme_options 背景 图标 白名单 脚本'
   },
+  {
+    id: 'csp_frame_ancestors',
+    tab: 'settings',
+    section: 'display',
+    groupZh: '外观与显示',
+    groupEn: 'Appearance & Display',
+    titleZh: 'Iframe 可信嵌入白名单（访客页与 /admin 独立控制）',
+    titleEn: 'Trusted Iframe Embed Allowlist (Visitor vs /admin)',
+    pathZh: '外观与显示 → 进阶外观与安全头 → frame-ancestors',
+    pathEn: 'Appearance & Display → Advanced Assets & CSP → frame-ancestors',
+    icon: 'tabler:app-window',
+    badgeType: 'input',
+    keywords: 'iframe embed frame-ancestors csp 控制台 嵌入 白名单 访客 admin 模态'
+  },
 
   // Security & Login
   {

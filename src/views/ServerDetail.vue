@@ -23,6 +23,7 @@ const loading = ref(true)
 const errorMsg = ref('')
 const showTimeoutModal = ref(false)
 const userDeclinedTimeout = ref(false)
+const embedMode = computed(() => Boolean(appState?.embedMode?.value))
 
 let socket = null
 let pendingSample = null
@@ -110,6 +111,11 @@ const loadServer = async ({ initial = false } = {}) => {
     if (destroyed) return
     server.value = data
     loading.value = false
+    appState?.notifyEmbedReady?.({
+      serverId: data?.id || serverId.value,
+      name: data?.name || '',
+      online: isServerOnline(data)
+    })
     connectDetailSocket()
   } catch (err) {
     if (destroyed) return
@@ -163,9 +169,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
-    <!-- Top Back + Title + Edit bar -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
+    <!-- Top Back + Title + Edit bar (hidden in embed=1 mode to avoid duplicate modal chrome) -->
+    <div v-if="!embedMode" class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
         <button
           type="button"

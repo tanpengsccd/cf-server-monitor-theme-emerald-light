@@ -24,13 +24,41 @@ const getSystemDark = () => {
 
 let serverDefaultTheme = 'auto'
 const themeMode = ref(normalizeTheme(readStored(), serverDefaultTheme))
+const embedThemeOverride = ref('')
 const systemDark = ref(getSystemDark())
 
 const isDark = computed(() => {
+  if (embedThemeOverride.value === 'dark') return true
+  if (embedThemeOverride.value === 'light') return false
   if (themeMode.value === 'dark') return true
   if (themeMode.value === 'light') return false
   return systemDark.value
 })
+
+const syncDarkReaderMeta = (dark) => {
+  if (typeof document === 'undefined' || !document.head) return
+  const resolved = dark ? 'dark' : 'light'
+  document.documentElement.style.colorScheme = resolved
+
+  let cs = document.querySelector('meta[name="color-scheme"]')
+  if (!cs) {
+    cs = document.createElement('meta')
+    cs.setAttribute('name', 'color-scheme')
+    document.head.appendChild(cs)
+  }
+  cs.setAttribute('content', resolved)
+
+  const locks = document.querySelectorAll('meta[name="darkreader-lock"]')
+  if (dark) {
+    if (locks.length === 0) {
+      const lock = document.createElement('meta')
+      lock.setAttribute('name', 'darkreader-lock')
+      document.head.appendChild(lock)
+    }
+  } else {
+    locks.forEach((el) => el.remove())
+  }
+}
 
 const syncDomTheme = () => {
   if (typeof document === 'undefined') return
@@ -38,6 +66,7 @@ const syncDomTheme = () => {
   document.documentElement.classList.toggle('dark', dark)
   document.body.classList.toggle('dark', dark)
   document.body.classList.toggle('light', !dark)
+  syncDarkReaderMeta(dark)
 }
 
 if (typeof window !== 'undefined' && window.matchMedia) {
@@ -57,8 +86,15 @@ export const applyDefaultTheme = (preferredTheme) => {
   syncDomTheme()
 }
 
+export const applyEmbedThemeOverride = (next) => {
+  const normalized = next === 'dark' || next === 'light' ? next : ''
+  embedThemeOverride.value = normalized
+  syncDomTheme()
+}
+
 export const setThemeMode = (next) => {
   const normalized = normalizeTheme(next, 'auto')
+  embedThemeOverride.value = ''
   themeMode.value = normalized
   try {
     localStorage.setItem(STORAGE_KEY, normalized)

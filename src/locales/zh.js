@@ -353,6 +353,13 @@ export default {
   settingsThemeOptionsJson: '主题参数 (theme_options JSON)',
   settingsCspStatic: 'CSP 静态资源白名单',
   settingsCspApi: 'CSP API 白名单',
+  settingsCspFrameAncestors: '访客页允许嵌入白名单 (frame-ancestors)',
+  settingsCspFrameAncestorsHint: '逗号分隔多个 https:// 来源（如 https://panel.example.com）；留空时默认严禁任何站点 iframe 嵌入，不影响 /admin 安全边界。',
+  settingsCspAdminFrameAncestors: '管理后台 /admin 允许嵌入白名单',
+  settingsCspAdminFrameAncestorsHint: '独立控制 /admin 与 /#/admin 是否允许被可信站点 iframe 嵌入；强烈建议保持留空（默认严禁嵌入）。',
+  adminEmbedBlockedTitle: '管理后台已禁止 iframe 嵌入',
+  adminEmbedBlockedDesc: '当前探针未授权父页面嵌入 /admin 管理后台（如需开放，请在设置中显式配置「管理后台 /admin 允许嵌入白名单」）。',
+  openInNewTab: '在新标签页打开',
 
   // Notifications
   settingsOfflineNotify: '离线告警延迟（分钟，0=关闭）',
