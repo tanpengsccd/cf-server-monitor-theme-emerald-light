@@ -77,6 +77,20 @@ const CATALOG = [
     badgeType: 'input',
     keywords: 'zone id cloudflare dns 区域 域名'
   },
+  {
+    id: 'sec_turnstile',
+    tab: 'settings',
+    section: 'cloudflare',
+    groupZh: 'Cloudflare 与 DDNS',
+    groupEn: 'Cloudflare & DDNS',
+    titleZh: 'Cloudflare Turnstile 人机验证 & 一键自动配置',
+    titleEn: 'Cloudflare Turnstile Bot Protection & 1-Click Auto Setup',
+    pathZh: 'Cloudflare 与 DDNS → 03 Turnstile 人机验证',
+    pathEn: 'Cloudflare & DDNS → 03 Turnstile Protection',
+    icon: 'tabler:shield-check',
+    badgeType: 'action',
+    keywords: 'turnstile captcha site key secret key auto setup 一键配置 人机 校验 验证码 防护 cloudflare'
+  },
 
   // Notifications & Alerts
   {
@@ -250,20 +264,6 @@ const CATALOG = [
     icon: 'tabler:fingerprint',
     badgeType: 'action',
     keywords: 'passkey webauthn touch id face id 通行密钥 生物识别 登录'
-  },
-  {
-    id: 'sec_turnstile',
-    tab: 'settings',
-    section: 'security',
-    groupZh: '安全与登录',
-    groupEn: 'Security & Login',
-    titleZh: 'Cloudflare Turnstile 人机校验（全站 / 仅登录页）',
-    titleEn: 'Cloudflare Turnstile Bot Protection',
-    pathZh: '安全与登录 → Turnstile 人机验证',
-    pathEn: 'Security & Login → Turnstile',
-    icon: 'tabler:shield-check',
-    badgeType: 'locked',
-    keywords: 'turnstile captcha site key secret key 人机 校验 验证码 防护'
   },
   {
     id: 'sec_advanced',

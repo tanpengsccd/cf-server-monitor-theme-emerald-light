@@ -5,7 +5,8 @@ import { showAdminToast, useAdminSession } from '../../composables/useAdminSessi
 import {
   adminPost,
   adminUploadImage,
-  buildCloudflareTokenTemplateUrl
+  buildCloudflareTokenTemplateUrl,
+  buildCloudflareTurnstileDashboardUrl
 } from '../../utils/adminApi.js'
 import { t } from '../../utils/i18n.js'
 import LockedControlGuard from './LockedControlGuard.vue'
@@ -23,6 +24,10 @@ const loading = ref(false)
 const saving = ref(false)
 const testingDdns = ref(false)
 const ddnsTestStatus = ref(null) // { ok, text }
+const settingUpTurnstile = ref(false)
+const turnstileSetupStatus = ref(null) // { ok, text, needPermission }
+const turnstileDomain = ref(typeof window !== 'undefined' ? String(window.location?.hostname || '').trim() : '')
+const turnstileMode = ref('managed')
 const testingNotify = ref(false)
 const d1Loading = ref(false)
 const d1Usage = ref(null) // { today: {...}, yesterday: {...} }
@@ -124,6 +129,10 @@ const cfTokenTemplateUrl = computed(() =>
     accountId: form.cloudflare_account_id,
     name: 'CFSM'
   })
+)
+
+const cfTurnstileDashboardUrl = computed(() =>
+  buildCloudflareTurnstileDashboardUrl(form.cloudflare_account_id)
 )
 
 const isTgChannelReady = computed(() => {
@@ -415,6 +424,49 @@ const testDdns = async () => {
     ddnsTestStatus.value = { ok: true, text: `✓ ${zones.length} Zones (${names}${suffix})` }
   } finally {
     testingDdns.value = false
+  }
+}
+
+const autoSetupTurnstile = async () => {
+  if (settingUpTurnstile.value || !canQueryQuota.value) return
+  settingUpTurnstile.value = true
+  turnstileSetupStatus.value = null
+  try {
+    const res = await adminPost({
+      action: 'turnstile_auto_setup',
+      cloudflare_account_id: form.cloudflare_account_id.trim(),
+      cloudflare_token: form.cloudflare_token.trim(),
+      domains: turnstileDomain.value.trim(),
+      mode: turnstileMode.value
+    }, props.apiIndex)
+    if (res.error || !res.data?.sitekey || !res.data?.secret) {
+      const isPermErr = res.code === 'turnstile_permission_denied' || res.error === 'turnstilePermissionDenied'
+      turnstileSetupStatus.value = {
+        ok: false,
+        needPermission: isPermErr,
+        text: isPermErr
+          ? t('cfTurnstilePermError')
+          : (res.message || res.error || t('cfTurnstileSetupFailed'))
+      }
+      return
+    }
+    form.turnstile_site_key = res.data.sitekey
+    form.turnstile_secret_key = res.data.secret
+    if (!form.turnstile_enabled && !form.turnstile_login_enabled) {
+      form.turnstile_login_enabled = true
+    }
+    const domainsLabel = Array.isArray(res.data.widget?.domains) && res.data.widget.domains.length
+      ? res.data.widget.domains.join(', ')
+      : (turnstileDomain.value.trim() || '')
+    const actionLabel = res.data.action === 'reused' ? t('cfTurnstileReusedLabel') : t('cfTurnstileCreatedLabel')
+    turnstileSetupStatus.value = {
+      ok: true,
+      needPermission: false,
+      text: `${actionLabel}${domainsLabel ? ` (${domainsLabel})` : ''} · ${t('cfTurnstileSaveReminder')}`
+    }
+    showAdminToast(t('cfTurnstileSetupToast'), 'success')
+  } finally {
+    settingUpTurnstile.value = false
   }
 }
 
@@ -1126,6 +1178,7 @@ onMounted(() => {
               <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Zone:Read</span>
               <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">DNS:Edit</span>
               <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Account Analytics:Read</span>
+              <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Turnstile:Edit</span>
             </div>
 
             <div>
@@ -1245,6 +1298,144 @@ onMounted(() => {
               {{ t('cfQuotaEmptyHint') }}
             </div>
           </section>
+
+          <!-- SECTION 03: Cloudflare Turnstile Bot Protection + 1-Click Auto Setup -->
+          <section
+            data-setting-id="sec_turnstile"
+            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
+            :class="highlightRing('sec_turnstile')"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-muted-foreground">03</span>
+                <h2 class="text-sm font-bold text-foreground">{{ t('secTurnstileSectionTitle') }}</h2>
+                <span class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10.5px] text-muted-foreground">
+                  <Icon icon="tabler:link" width="11" height="11" />
+                  <span>{{ t('cfLinkedCredBadge') }}</span>
+                </span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  :href="cfTurnstileDashboardUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <span>{{ t('cfTurnstileConsoleBtn') }}</span>
+                  <Icon icon="tabler:external-link" width="13" height="13" class="opacity-75" />
+                </a>
+
+                <LockedControlGuard :locked="!canQueryQuota" :reason="t('cfTurnstileLockNeedAccountAndToken')" :block="false">
+                  <button
+                    type="button"
+                    :disabled="settingUpTurnstile || !canQueryQuota"
+                    class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-3 font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+                    @click="autoSetupTurnstile"
+                  >
+                    <Icon :icon="settingUpTurnstile ? 'tabler:loader-2' : 'tabler:wand'" width="14" height="14" :class="settingUpTurnstile ? 'animate-spin' : ''" />
+                    <span>{{ settingUpTurnstile ? t('cfTurnstileSettingUpBtn') : t('cfTurnstileAutoSetupBtn') }}</span>
+                  </button>
+                </LockedControlGuard>
+              </div>
+            </div>
+
+            <p class="text-muted-foreground leading-relaxed">{{ t('cfTurnstileIntro') }}</p>
+
+            <!-- Auto-Setup Target Domain & Widget Mode -->
+            <div class="grid grid-cols-1 gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 sm:grid-cols-2">
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('cfTurnstileDomainLabel') }}</label>
+                <input
+                  v-model.trim="turnstileDomain"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="t('cfTurnstileDomainPlaceholder')"
+                  class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none"
+                >
+              </div>
+              <div>
+                <label class="mb-1.5 block font-medium text-foreground">{{ t('cfTurnstileModeLabel') }}</label>
+                <SegmentedControl
+                  v-model="turnstileMode"
+                  :options="[
+                    { value: 'managed', label: t('cfTurnstileModeManaged') },
+                    { value: 'non-interactive', label: t('cfTurnstileModeNonInteractive') },
+                    { value: 'invisible', label: t('cfTurnstileModeInvisible') }
+                  ]"
+                />
+              </div>
+            </div>
+
+            <!-- Context-Sensitive Auto-Setup Feedback Banner -->
+            <div
+              v-if="turnstileSetupStatus"
+              class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-[11.5px]"
+              :class="turnstileSetupStatus.ok
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'"
+            >
+              <span class="flex items-center gap-2 font-medium">
+                <Icon :icon="turnstileSetupStatus.ok ? 'tabler:circle-check' : 'tabler:alert-circle'" width="15" height="15" class="shrink-0" />
+                <span>{{ turnstileSetupStatus.text }}</span>
+              </span>
+              <a
+                v-if="turnstileSetupStatus.needPermission"
+                :href="cfTokenTemplateUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-rose-500/40 bg-background/80 px-2.5 font-semibold text-rose-700 hover:bg-background dark:text-rose-300"
+              >
+                <span>{{ t('cfTurnstileFixTokenBtn') }}</span>
+                <Icon icon="tabler:arrow-up-right" width="13" height="13" />
+              </a>
+            </div>
+
+            <!-- Site Key & Secret Key -->
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSiteKey') }}</label>
+                <input v-model.trim="form.turnstile_site_key" type="text" autocomplete="off" placeholder="0x4AAAAAAA..." class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }}</label>
+                <div class="relative">
+                  <input v-model.trim="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" autocomplete="off" placeholder="0x4AAAAAAA..." class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                  <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
+                    <Icon :icon="secretVisible.turnstileSecret ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Verification Switches (Locked until Site Key & Secret Key are filled) -->
+            <LockedControlGuard :locked="!hasTurnstileKeys" :reason="t('secLockNeedTurnstileKeys')">
+              <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-4 sm:grid-cols-2">
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-border/60 px-3.5 py-2.5">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                      <span>{{ t('secTurnstileLogin') }}</span>
+                      <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{{ t('cfTurnstileRecommendedTag') }}</span>
+                      <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-muted-foreground">{{ t('cfTurnstileLoginSub') }}</p>
+                  </div>
+                  <input v-model="form.turnstile_login_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-emerald-600">
+                </label>
+
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-border/60 px-3.5 py-2.5">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                      <span>{{ t('secTurnstileGlobal') }}</span>
+                      <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
+                    </div>
+                    <p class="mt-0.5 text-[11px] text-muted-foreground">{{ t('cfTurnstileGlobalSub') }}</p>
+                  </div>
+                  <input v-model="form.turnstile_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-emerald-600">
+                </label>
+              </div>
+            </LockedControlGuard>
+          </section>
         </template>
 
         <!-- ==================== 4. SECURITY & LOGIN (incl. Passkey & Turnstile Dependency Section) ==================== -->
@@ -1299,46 +1490,6 @@ onMounted(() => {
             </ul>
           </section>
 
-          <!-- Turnstile Dependency Section (Keys first -> Switches locked when keys missing!) -->
-          <section
-            data-setting-id="sec_turnstile"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('sec_turnstile')"
-          >
-            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secTurnstileSectionTitle') }}</h2>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSiteKey') }}</label><input v-model.trim="form.turnstile_site_key" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
-              <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }}</label>
-                <div class="relative">
-                  <input v-model.trim="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground">
-                  <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
-                    <Icon :icon="secretVisible.turnstileSecret ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <LockedControlGuard :locked="!hasTurnstileKeys" :reason="t('secLockNeedTurnstileKeys')">
-              <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-4 sm:grid-cols-2">
-                <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
-                  <span class="flex items-center gap-1.5 font-medium text-foreground">
-                    <span>{{ t('secTurnstileGlobal') }}</span>
-                    <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
-                  </span>
-                  <input v-model="form.turnstile_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="size-4 accent-emerald-600">
-                </label>
-                <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
-                  <span class="flex items-center gap-1.5 font-medium text-foreground">
-                    <span>{{ t('secTurnstileLogin') }}</span>
-                    <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
-                  </span>
-                  <input v-model="form.turnstile_login_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="size-4 accent-emerald-600">
-                </label>
-              </div>
-            </LockedControlGuard>
-          </section>
-
           <section
             data-setting-id="sec_advanced"
             class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
@@ -1366,9 +1517,22 @@ onMounted(() => {
 
         <!-- ==================== 5. PING NODES ==================== -->
         <template v-else-if="activeSettingsSection === 'ping'">
-          <div>
-            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('pingNodesTitle') }}</h1>
-            <p class="mt-1 text-xs text-muted-foreground">{{ t('pingNodesDesc') }}</p>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('pingNodesTitle') }}</h1>
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('pingNodesDesc') }}</p>
+            </div>
+            <a
+              href="https://www.zstaticcdn.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              :title="t('pingNodesLookupTip')"
+              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              <Icon icon="tabler:world-search" width="14" height="14" />
+              <span>{{ t('pingNodesLookupBtn') }}</span>
+              <Icon icon="tabler:external-link" width="12" height="12" class="opacity-75" />
+            </a>
           </div>
 
           <section

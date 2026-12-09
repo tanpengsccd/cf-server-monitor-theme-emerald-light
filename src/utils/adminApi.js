@@ -121,7 +121,8 @@ export const buildCloudflareTokenTemplateUrl = ({ accountId = '', name = 'CFSM' 
   const permissions = [
     { key: 'zone', type: 'read' },
     { key: 'dns', type: 'edit' },
-    { key: 'account_analytics', type: 'read' }
+    { key: 'account_analytics', type: 'read' },
+    { key: 'challenge_widgets', type: 'edit' }
   ]
   const cleanAcct = String(accountId || '').trim()
   const acctParam = /^[a-f0-9]{32}$/i.test(cleanAcct) ? cleanAcct : '*'
@@ -132,6 +133,14 @@ export const buildCloudflareTokenTemplateUrl = ({ accountId = '', name = 'CFSM' 
     name: String(name || 'CFSM')
   })
   return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`
+}
+
+export const buildCloudflareTurnstileDashboardUrl = (accountId = '') => {
+  const cleanAcct = String(accountId || '').trim()
+  if (/^[a-f0-9]{32}$/i.test(cleanAcct)) {
+    return `https://dash.cloudflare.com/${cleanAcct}/turnstile`
+  }
+  return 'https://dash.cloudflare.com/?to=/:account/turnstile'
 }
 
 export const copyTextToClipboard = async (text) => {

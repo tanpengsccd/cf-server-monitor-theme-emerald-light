@@ -4,6 +4,7 @@ import en from '../src/locales/en.js'
 import zh from '../src/locales/zh.js'
 import {
   buildCloudflareTokenTemplateUrl,
+  buildCloudflareTurnstileDashboardUrl,
   ddnsFlagsToRecordTypes,
   ddnsRecordTypesToFlags,
   isValidFqdn,
@@ -104,7 +105,7 @@ test('multi-FQDN DDNS helpers validate, deduplicate and convert A/AAAA checkbox 
   assert.equal(ddnsFlagsToRecordTypes({ a: false, aaaa: false }), '')
 })
 
-test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/DNS/Analytics scopes', () => {
+test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/DNS/Analytics/Turnstile scopes', () => {
   const genericUrl = buildCloudflareTokenTemplateUrl()
   const parsedGeneric = new URL(genericUrl)
   assert.equal(parsedGeneric.origin, 'https://dash.cloudflare.com')
@@ -116,7 +117,8 @@ test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/D
   assert.deepEqual(perms, [
     { key: 'zone', type: 'read' },
     { key: 'dns', type: 'edit' },
-    { key: 'account_analytics', type: 'read' }
+    { key: 'account_analytics', type: 'read' },
+    { key: 'challenge_widgets', type: 'edit' }
   ])
 
   const scopedUrl = buildCloudflareTokenTemplateUrl({ accountId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' })
@@ -124,4 +126,13 @@ test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/D
 
   const invalidScopedUrl = buildCloudflareTokenTemplateUrl({ accountId: 'not-a-hex-id' })
   assert.equal(new URL(invalidScopedUrl).searchParams.get('accountId'), '*')
+
+  assert.equal(
+    buildCloudflareTurnstileDashboardUrl('a1b2c3d4e5f60718293a4b5c6d7e8f90'),
+    'https://dash.cloudflare.com/a1b2c3d4e5f60718293a4b5c6d7e8f90/turnstile'
+  )
+  assert.equal(
+    buildCloudflareTurnstileDashboardUrl('bad-id'),
+    'https://dash.cloudflare.com/?to=/:account/turnstile'
+  )
 })
