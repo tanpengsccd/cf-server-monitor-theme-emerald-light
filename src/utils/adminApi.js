@@ -143,6 +143,44 @@ export const buildCloudflareTurnstileDashboardUrl = (accountId = '') => {
   return 'https://dash.cloudflare.com/?to=/:account/turnstile'
 }
 
+const VALID_ADMIN_TABS = new Set(['servers', 'settings', 'apiMcp', 'database', 'themeStore'])
+const VALID_SETTINGS_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
+
+export const buildAdminRouteQuery = (currentQuery = {}, { tab = 'servers', section = 'display', apiIndex = 0 } = {}) => {
+  const next = {}
+  for (const [key, value] of Object.entries(currentQuery || {})) {
+    if (key === 'tab' || key === 'section' || key === 'apiIndex' || key === 'edit') continue
+    if (value !== undefined && value !== null && value !== '') {
+      next[key] = value
+    }
+  }
+
+  const safeTab = VALID_ADMIN_TABS.has(tab) ? tab : 'servers'
+  next.tab = safeTab
+
+  if (safeTab === 'settings') {
+    next.section = VALID_SETTINGS_SECTIONS.has(section) ? section : 'display'
+  } else if (safeTab === 'servers' && currentQuery?.edit) {
+    next.edit = currentQuery.edit
+  }
+
+  const normalizedApiIndex = Number(apiIndex)
+  if (Number.isInteger(normalizedApiIndex) && normalizedApiIndex > 0) {
+    next.apiIndex = String(normalizedApiIndex)
+  } else if (currentQuery?.apiIndex !== undefined && currentQuery.apiIndex !== '' && normalizedApiIndex === 0) {
+    next.apiIndex = '0'
+  }
+
+  return next
+}
+
+export const areAdminRouteQueriesEqual = (a = {}, b = {}) => {
+  const keysA = Object.keys(a || {}).filter(k => a[k] !== undefined && a[k] !== null && a[k] !== '')
+  const keysB = Object.keys(b || {}).filter(k => b[k] !== undefined && b[k] !== null && b[k] !== '')
+  if (keysA.length !== keysB.length) return false
+  return keysA.every(k => String(a[k]) === String(b[k]))
+}
+
 export const copyTextToClipboard = async (text) => {
   const str = String(text ?? '')
   if (!str) return false

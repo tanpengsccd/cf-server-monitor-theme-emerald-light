@@ -1,8 +1,9 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, defineAsyncComponent, inject, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, defineAsyncComponent, inject, nextTick, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAdminSession } from '../composables/useAdminSession.js'
+import { areAdminRouteQueriesEqual, buildAdminRouteQuery } from '../utils/adminApi.js'
 import { t } from '../utils/i18n.js'
 
 const AdminLoginView = defineAsyncComponent(() => import('../components/admin/AdminLoginView.vue'))
@@ -14,6 +15,7 @@ const Dashboard = defineAsyncComponent(() => import('./Dashboard.vue'))
 
 const appState = inject('appState')
 const route = useRoute()
+const router = useRouter()
 const {
   visitorPreviewMode,
   activeAdminTab,
@@ -25,32 +27,60 @@ const {
 const VALID_TABS = new Set(['servers', 'settings', 'apiMcp', 'database', 'themeStore'])
 const VALID_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
 
+const isLoggedIn = computed(() => Boolean(appState.isLoggedIn.value))
+const showDashboard = computed(() =>
+  isLoggedIn.value && (visitorPreviewMode.value || activeAdminTab.value === 'servers')
+)
+
+let syncingFromRoute = false
+
 const syncQueryToSession = () => {
-  const q = route.query || {}
-  if (q.apiIndex !== undefined && q.apiIndex !== '') {
-    const idx = Number(q.apiIndex)
-    if (Number.isInteger(idx) && idx >= 0) {
-      selectedApiIndex.value = idx
+  syncingFromRoute = true
+  try {
+    const q = route.query || {}
+    if (q.apiIndex !== undefined && q.apiIndex !== '') {
+      const idx = Number(q.apiIndex)
+      if (Number.isInteger(idx) && idx >= 0) {
+        selectedApiIndex.value = idx
+      }
     }
+    if (q.edit) {
+      activeAdminTab.value = 'servers'
+      return
+    }
+    if (typeof q.tab === 'string' && VALID_TABS.has(q.tab)) {
+      activeAdminTab.value = q.tab
+    }
+    if (typeof q.section === 'string' && VALID_SECTIONS.has(q.section)) {
+      activeSettingsSection.value = q.section
+    }
+  } finally {
+    nextTick(() => {
+      syncingFromRoute = false
+    })
   }
-  if (q.edit) {
-    activeAdminTab.value = 'servers'
-    return
-  }
-  if (typeof q.tab === 'string' && VALID_TABS.has(q.tab)) {
-    activeAdminTab.value = q.tab
-  }
-  if (typeof q.section === 'string' && VALID_SECTIONS.has(q.section)) {
-    activeSettingsSection.value = q.section
+}
+
+const syncSessionToQuery = () => {
+  if (syncingFromRoute || !isLoggedIn.value || route.path !== '/admin') return
+  const nextQuery = buildAdminRouteQuery(route.query, {
+    tab: activeAdminTab.value,
+    section: activeSettingsSection.value,
+    apiIndex: selectedApiIndex.value
+  })
+  if (!areAdminRouteQueriesEqual(route.query, nextQuery)) {
+    router.replace({ path: '/admin', query: nextQuery }).catch(() => {})
   }
 }
 
 watch(() => route.query, syncQueryToSession, { immediate: true })
 
-const isLoggedIn = computed(() => Boolean(appState.isLoggedIn.value))
-const showDashboard = computed(() =>
-  isLoggedIn.value && (visitorPreviewMode.value || activeAdminTab.value === 'servers')
-)
+// Keep URL hash query (?tab=...&section=...) in sync whenever admin tab or settings section changes,
+// so pressing Cmd+R / F5 reloads the exact active page instead of jumping back to a stale query param.
+watch([isLoggedIn, activeAdminTab, activeSettingsSection, selectedApiIndex], syncSessionToQuery)
+onMounted(() => {
+  nextTick(syncSessionToQuery)
+})
 
 const handleLoggedIn = async () => {
   await appState.onAdminLoggedIn?.()

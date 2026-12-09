@@ -3,6 +3,8 @@ import test from 'node:test'
 import en from '../src/locales/en.js'
 import zh from '../src/locales/zh.js'
 import {
+  areAdminRouteQueriesEqual,
+  buildAdminRouteQuery,
   buildCloudflareTokenTemplateUrl,
   buildCloudflareTurnstileDashboardUrl,
   ddnsFlagsToRecordTypes,
@@ -134,5 +136,33 @@ test('buildCloudflareTokenTemplateUrl generates official CFSM preset with Zone/D
   assert.equal(
     buildCloudflareTurnstileDashboardUrl('bad-id'),
     'https://dash.cloudflare.com/?to=/:account/turnstile'
+  )
+})
+
+test('buildAdminRouteQuery keeps URL tab/section canonical across admin navigation and reloads', () => {
+  // Switching from ping -> cloudflare updates section cleanly so Cmd+R stays on cloudflare
+  const fromPingToCf = buildAdminRouteQuery(
+    { tab: 'settings', section: 'ping' },
+    { tab: 'settings', section: 'cloudflare', apiIndex: 0 }
+  )
+  assert.deepEqual(fromPingToCf, { tab: 'settings', section: 'cloudflare' })
+  assert.equal(areAdminRouteQueriesEqual({ tab: 'settings', section: 'ping' }, fromPingToCf), false)
+  assert.equal(areAdminRouteQueriesEqual({ tab: 'settings', section: 'cloudflare' }, fromPingToCf), true)
+
+  // Leaving settings strips stale section param
+  const toServers = buildAdminRouteQuery(
+    { tab: 'settings', section: 'cloudflare' },
+    { tab: 'servers', section: 'cloudflare', apiIndex: 0 }
+  )
+  assert.deepEqual(toServers, { tab: 'servers' })
+
+  // Deep-link edit param is preserved on servers tab, dropped on non-servers tabs
+  assert.deepEqual(
+    buildAdminRouteQuery({ edit: 'srv-1' }, { tab: 'servers', apiIndex: 1 }),
+    { tab: 'servers', edit: 'srv-1', apiIndex: '1' }
+  )
+  assert.deepEqual(
+    buildAdminRouteQuery({ edit: 'srv-1' }, { tab: 'apiMcp', apiIndex: 0 }),
+    { tab: 'apiMcp' }
   )
 })

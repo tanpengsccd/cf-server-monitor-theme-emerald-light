@@ -135,6 +135,12 @@ const cfTurnstileDashboardUrl = computed(() =>
   buildCloudflareTurnstileDashboardUrl(form.cloudflare_account_id)
 )
 
+const turnstileModeHint = computed(() => {
+  if (turnstileMode.value === 'non-interactive') return t('cfTurnstileModeNonInteractiveDesc')
+  if (turnstileMode.value === 'invisible') return t('cfTurnstileModeInvisibleDesc')
+  return t('cfTurnstileModeManagedDesc')
+})
+
 const isTgChannelReady = computed(() => {
   if (!tgChannelEnabled.value) return false
   const tok = String(form.tg_bot_token || '').trim()
@@ -1355,7 +1361,23 @@ onMounted(() => {
                 >
               </div>
               <div>
-                <label class="mb-1.5 block font-medium text-foreground">{{ t('cfTurnstileModeLabel') }}</label>
+                <div class="mb-1.5 flex items-center gap-1.5">
+                  <label class="font-medium text-foreground">{{ t('cfTurnstileModeLabel') }}</label>
+                  <span class="group/mode relative inline-flex cursor-help items-center text-muted-foreground hover:text-foreground">
+                    <Icon icon="tabler:help-circle" width="14" height="14" />
+                    <span
+                      role="tooltip"
+                      class="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 hidden w-72 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-normal leading-relaxed text-slate-100 shadow-lg group-hover/mode:block"
+                    >
+                      <span class="block font-semibold text-emerald-300">{{ t('cfTurnstileModeManaged') }}</span>
+                      <span class="mb-1.5 block text-slate-200">{{ t('cfTurnstileModeManagedDesc') }}</span>
+                      <span class="block font-semibold text-amber-300">{{ t('cfTurnstileModeNonInteractive') }}</span>
+                      <span class="mb-1.5 block text-slate-200">{{ t('cfTurnstileModeNonInteractiveDesc') }}</span>
+                      <span class="block font-semibold text-sky-300">{{ t('cfTurnstileModeInvisible') }}</span>
+                      <span class="block text-slate-200">{{ t('cfTurnstileModeInvisibleDesc') }}</span>
+                    </span>
+                  </span>
+                </div>
                 <SegmentedControl
                   v-model="turnstileMode"
                   :options="[
@@ -1364,6 +1386,7 @@ onMounted(() => {
                     { value: 'invisible', label: t('cfTurnstileModeInvisible') }
                   ]"
                 />
+                <p class="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{{ turnstileModeHint }}</p>
               </div>
             </div>
 
