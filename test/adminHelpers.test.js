@@ -19,6 +19,8 @@ import {
   buildCustomInstallCommand,
   buildUninstallCommand
 } from '../src/utils/installCommand.js'
+import { isChunkLoadError } from '../src/utils/chunkRecovery.js'
+import { shouldRequireVisitorTurnstile } from '../src/utils/turnstile.js'
 
 test('zh and en locales have 100% key parity for Gen-2 visitor + admin UI', () => {
   const zhKeys = Object.keys(zh).sort()
@@ -165,4 +167,62 @@ test('buildAdminRouteQuery keeps URL tab/section canonical across admin navigati
     buildAdminRouteQuery({ edit: 'srv-1' }, { tab: 'apiMcp', apiIndex: 0 }),
     { tab: 'apiMcp' }
   )
+})
+
+test('shouldRequireVisitorTurnstile clears gate immediately when navigating from / to /admin', () => {
+  // On visitor route with global Turnstile on and unverified: gate is shown
+  assert.equal(
+    shouldRequireVisitorTurnstile({
+      configLoaded: true,
+      turnstileEnabled: true,
+      turnstileVerified: false,
+      isAdminRoute: false,
+      isPublicSite: true,
+      isLoggedIn: false
+    }),
+    true
+  )
+  // Clicking Admin Panel navigates to /admin: gate MUST immediately clear so AdminLoginView renders
+  assert.equal(
+    shouldRequireVisitorTurnstile({
+      configLoaded: true,
+      turnstileEnabled: true,
+      turnstileVerified: false,
+      isAdminRoute: true,
+      isPublicSite: true,
+      isLoggedIn: false
+    }),
+    false
+  )
+  // Once verified (including authenticated admin session), visitor route no longer gates
+  assert.equal(
+    shouldRequireVisitorTurnstile({
+      configLoaded: true,
+      turnstileEnabled: true,
+      turnstileVerified: true,
+      isAdminRoute: false,
+      isPublicSite: true,
+      isLoggedIn: true
+    }),
+    false
+  )
+  // Private unauthenticated site redirects to /admin without flashing visitor gate
+  assert.equal(
+    shouldRequireVisitorTurnstile({
+      configLoaded: true,
+      turnstileEnabled: true,
+      turnstileVerified: false,
+      isAdminRoute: false,
+      isPublicSite: false,
+      isLoggedIn: false
+    }),
+    false
+  )
+})
+
+test('isChunkLoadError identifies stale Vite/ESM chunk load failures without false positives', () => {
+  assert.equal(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/AdminLoginView-old.js')), true)
+  assert.equal(isChunkLoadError(new Error('Importing a module script failed.')), true)
+  assert.equal(isChunkLoadError(new Error('Unable to preload CSS for /assets/index.css')), true)
+  assert.equal(isChunkLoadError(new Error('Cannot read properties of undefined')), false)
 })

@@ -6,6 +6,26 @@ let scriptPromise = null
 
 export const isTruthyConfig = (value) => value === true || value === 'true' || value === 1 || value === '1'
 
+/**
+ * Route-aware visitor Turnstile gate decision:
+ * - Admin routes (/admin) handle Turnstile inside AdminLoginView, so clicking Admin Panel
+ *   from a Turnstile-gated visitor route must immediately switch to AdminConsole.
+ * - Private unauthenticated sites redirect straight to /admin rather than gating '/'.
+ */
+export const shouldRequireVisitorTurnstile = ({
+  configLoaded = false,
+  turnstileEnabled = false,
+  turnstileVerified = false,
+  isAdminRoute = false,
+  isPublicSite = true,
+  isLoggedIn = false
+} = {}) => {
+  if (!configLoaded || !turnstileEnabled || turnstileVerified || isAdminRoute) {
+    return false
+  }
+  return Boolean(isPublicSite || isLoggedIn)
+}
+
 export const getStoredTurnstileVerified = () => {
   try {
     return localStorage.getItem(STORAGE.TURNSTILE_VERIFIED) || ''

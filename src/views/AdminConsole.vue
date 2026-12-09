@@ -1,17 +1,60 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, defineAsyncComponent, inject, nextTick, onMounted, watch } from 'vue'
+import { computed, defineAsyncComponent, h, inject, nextTick, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AdminLoginView from '../components/admin/AdminLoginView.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
 import { areAdminRouteQueriesEqual, buildAdminRouteQuery } from '../utils/adminApi.js'
+import { isChunkLoadError, tryAutoReloadForChunkError } from '../utils/chunkRecovery.js'
 import { t } from '../utils/i18n.js'
 
-const AdminLoginView = defineAsyncComponent(() => import('../components/admin/AdminLoginView.vue'))
-const AdminSettingsView = defineAsyncComponent(() => import('../components/admin/AdminSettingsView.vue'))
-const AdminApiMcpView = defineAsyncComponent(() => import('../components/admin/AdminApiMcpView.vue'))
-const AdminDatabaseView = defineAsyncComponent(() => import('../components/admin/AdminDatabaseView.vue'))
-const AdminThemeStoreView = defineAsyncComponent(() => import('../components/admin/AdminThemeStoreView.vue'))
-const Dashboard = defineAsyncComponent(() => import('./Dashboard.vue'))
+const AsyncChunkErrorView = {
+  setup() {
+    const reload = () => {
+      if (typeof window !== 'undefined') window.location.reload()
+    }
+    return () => h('div', { class: 'mx-auto my-14 max-w-md px-4' }, [
+      h('div', { class: 'emerald-surface space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-5 text-xs' }, [
+        h('div', { class: 'flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-300' }, [
+          h(Icon, { icon: 'tabler:refresh-alert', width: 18, height: 18 }),
+          h('span', t('chunkLoadErrorTitle'))
+        ]),
+        h('p', { class: 'leading-relaxed text-muted-foreground' }, t('chunkLoadErrorDesc')),
+        h('button', {
+          type: 'button',
+          class: 'inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700',
+          onClick: reload
+        }, [
+          h(Icon, { icon: 'tabler:refresh', width: 14, height: 14 }),
+          h('span', t('reloadPage'))
+        ])
+      ])
+    ])
+  }
+}
+
+const lazyAdminComponent = (loader) => defineAsyncComponent({
+  loader,
+  errorComponent: AsyncChunkErrorView,
+  onError(error, retry, fail, attempts) {
+    if (isChunkLoadError(error)) {
+      if (tryAutoReloadForChunkError()) return
+      fail()
+      return
+    }
+    if (attempts <= 1) {
+      retry()
+    } else {
+      fail()
+    }
+  }
+})
+
+const AdminSettingsView = lazyAdminComponent(() => import('../components/admin/AdminSettingsView.vue'))
+const AdminApiMcpView = lazyAdminComponent(() => import('../components/admin/AdminApiMcpView.vue'))
+const AdminDatabaseView = lazyAdminComponent(() => import('../components/admin/AdminDatabaseView.vue'))
+const AdminThemeStoreView = lazyAdminComponent(() => import('../components/admin/AdminThemeStoreView.vue'))
+const Dashboard = lazyAdminComponent(() => import('./Dashboard.vue'))
 
 const appState = inject('appState')
 const route = useRoute()

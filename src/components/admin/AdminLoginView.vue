@@ -1,7 +1,8 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAdminSession } from '../../composables/useAdminSession.js'
+import { useTheme } from '../../composables/useTheme.js'
 import { adminLogin, adminPost } from '../../utils/adminApi.js'
 import { getApiBases, hasMultipleApiBases } from '../../utils/config.js'
 import { STORAGE } from '../../utils/constants.js'
@@ -17,6 +18,7 @@ const props = defineProps({
 const emit = defineEmits(['logged-in'])
 
 const { selectedApiIndex } = useAdminSession()
+const { isDark } = useTheme()
 const apiBases = computed(() => getApiBases())
 const multiSite = computed(() => hasMultipleApiBases())
 
@@ -29,19 +31,40 @@ const passkeyStatus = ref('')
 const passkeySupported = computed(() =>
   typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined'
 )
+const requiresTurnstile = computed(() => Boolean(props.turnstileLoginEnabled && props.turnstileSiteKey))
 const turnstileToken = ref('')
+let turnstileWidgetId = null
+
+const cleanupLoginTurnstile = () => {
+  if (turnstileWidgetId !== null && typeof window !== 'undefined' && window.turnstile) {
+    try { window.turnstile.remove(turnstileWidgetId) } catch {}
+  }
+  turnstileWidgetId = null
+  turnstileToken.value = ''
+}
+
+const resetLoginTurnstile = () => {
+  turnstileToken.value = ''
+  if (turnstileWidgetId !== null && typeof window !== 'undefined' && window.turnstile) {
+    try { window.turnstile.reset(turnstileWidgetId) } catch {}
+  }
+}
 
 const renderLoginTurnstile = async () => {
-  if (!props.turnstileLoginEnabled || !props.turnstileSiteKey) return
+  cleanupLoginTurnstile()
+  if (!requiresTurnstile.value) return
   try {
     await loadTurnstileScript()
+    await nextTick()
     const el = document.getElementById('emerald-admin-login-turnstile')
     if (!el || !window.turnstile) return
     el.innerHTML = ''
-    window.turnstile.render('#emerald-admin-login-turnstile', {
+    turnstileWidgetId = window.turnstile.render('#emerald-admin-login-turnstile', {
       sitekey: props.turnstileSiteKey,
+      theme: isDark.value ? 'dark' : 'light',
       callback: (token) => { turnstileToken.value = token },
-      'expired-callback': () => { turnstileToken.value = '' }
+      'expired-callback': () => { turnstileToken.value = '' },
+      'error-callback': () => { turnstileToken.value = '' }
     })
   } catch {
     // ignore
@@ -52,9 +75,24 @@ onMounted(() => {
   renderLoginTurnstile()
 })
 
+watch(
+  () => [props.turnstileLoginEnabled, props.turnstileSiteKey],
+  () => {
+    renderLoginTurnstile()
+  }
+)
+
+onBeforeUnmount(() => {
+  cleanupLoginTurnstile()
+})
+
 const handleSubmit = async () => {
   if (loading.value) return
   errorMsg.value = ''
+  if (requiresTurnstile.value && !turnstileToken.value) {
+    errorMsg.value = t('turnstileRequiredHint')
+    return
+  }
   loading.value = true
   try {
     const res = await adminLogin({
@@ -64,6 +102,7 @@ const handleSubmit = async () => {
     }, selectedApiIndex.value)
     if (res.error || !res.data?.token) {
       errorMsg.value = res.error || res.message || 'Login failed'
+      if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
     emit('logged-in', res.data.token)
@@ -75,24 +114,39 @@ const handleSubmit = async () => {
 const handlePasskeyLogin = async () => {
   if (loading.value || !passkeySupported.value) return
   errorMsg.value = ''
+  if (requiresTurnstile.value && !turnstileToken.value) {
+    errorMsg.value = t('turnstileRequiredHint')
+    return
+  }
   loading.value = true
   passkeyStatus.value = 'preparing'
   try {
     const { startAuthentication } = await import('@simplewebauthn/browser')
-    const optRes = await adminPost({ action: 'passkey_login_options' }, selectedApiIndex.value, { includeAuth: false })
+    const optRes = await adminPost(
+      { action: 'passkey_login_options' },
+      selectedApiIndex.value,
+      {
+        includeAuth: false,
+        triggerTurnstileHandler: false,
+        extraHeaders: turnstileToken.value ? { 'X-Turnstile-Token': turnstileToken.value } : null
+      }
+    )
     if (optRes.error || !optRes.data?.options) {
       errorMsg.value = optRes.error || 'Passkey unavailable'
+      if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
     passkeyStatus.value = 'verifying'
     const credential = await startAuthentication({ optionsJSON: optRes.data.options })
+    const challengeId = optRes.data.challengeId || optRes.data.challenge_id
     const verifyRes = await adminPost({
       action: 'passkey_login_verify',
-      challenge_id: optRes.data.challenge_id,
+      challengeId,
       credential
-    }, selectedApiIndex.value, { includeAuth: false })
+    }, selectedApiIndex.value, { includeAuth: false, triggerTurnstileHandler: false })
     if (verifyRes.error || !verifyRes.data?.token) {
       errorMsg.value = verifyRes.error || 'Passkey verification failed'
+      if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
     try { localStorage.setItem(STORAGE.JWT_TOKEN, verifyRes.data.token) } catch {}
@@ -101,6 +155,7 @@ const handlePasskeyLogin = async () => {
     if (err?.name !== 'AbortError') {
       errorMsg.value = err?.message || 'Passkey failed'
     }
+    if (requiresTurnstile.value) resetLoginTurnstile()
   } finally {
     loading.value = false
     passkeyStatus.value = ''

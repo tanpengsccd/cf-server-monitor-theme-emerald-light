@@ -27,7 +27,7 @@ import {
 } from './utils/embed.js'
 import { registerTurnstileChallengeHandler } from './utils/http.js'
 import { applyDefaultLanguage, t } from './utils/i18n.js'
-import { isTruthyConfig } from './utils/turnstile.js'
+import { isTruthyConfig, shouldRequireVisitorTurnstile } from './utils/turnstile.js'
 
 // Lazy-loaded Admin Sidebar & Cmd+K Palette (zero JS downloaded for unauthenticated visitors!)
 const AdminSidebar = defineAsyncComponent(() => import('./components/admin/AdminSidebar.vue'))
@@ -45,9 +45,11 @@ const {
   navigateAdmin
 } = useAdminSession()
 
-const configReady = ref(false)
+const configLoaded = ref(false)
 const configError = ref('')
-const needsTurnstile = ref(false)
+const isPublicSite = ref(true)
+const turnstileEnabled = ref(false)
+const turnstileVerified = ref(false)
 const turnstileSiteKey = ref('')
 const turnstileLoginEnabled = ref(false)
 const siteTitle = ref(getInitialTitle() || DEFAULT_SITE_TITLE)
@@ -108,8 +110,10 @@ const applyConfigResults = (configs) => {
   serverVersion.value = valid.map(c => c.data.version).filter(Boolean).join(' / ')
   isLoggedIn.value = valid.some(c => Boolean(c.data.authorization))
   wsTimeoutMinutes.value = normalizeLiveSocketTimeoutMinutes(primary.frontend_ws_timeout_minutes)
+  turnstileEnabled.value = isTruthyConfig(primary.turnstile_enabled)
+  turnstileVerified.value = primary.verified === true
   turnstileSiteKey.value = String(primary.turnstile_site_key || '').trim()
-  turnstileLoginEnabled.value = isTruthyConfig(primary.turnstile_login_enabled) || isTruthyConfig(primary.turnstile_enabled)
+  turnstileLoginEnabled.value = isTruthyConfig(primary.turnstile_login_enabled) || turnstileEnabled.value
   embedAllowedOrigins.value = Array.isArray(primary.embed_allowed_origins) ? primary.embed_allowed_origins : []
   adminEmbedAllowedOrigins.value = Array.isArray(primary.admin_embed_allowed_origins) ? primary.admin_embed_allowed_origins : []
 
@@ -140,36 +144,38 @@ const applyConfigResults = (configs) => {
   }
 
   // Private site check: route in-SPA to /admin login without infinite reload loop!
-  const isPublic = isTruthyConfig(primary.is_public)
-  if (!isPublic && !isLoggedIn.value) {
-    needsTurnstile.value = false
-    if (route.path !== '/admin') {
-      router.replace('/admin').catch(() => {})
-    }
-    return true
+  isPublicSite.value = isTruthyConfig(primary.is_public)
+  if (!isPublicSite.value && !isLoggedIn.value && !isAdminRoute.value) {
+    router.replace('/admin').catch(() => {})
   }
 
-  // Global Turnstile check for visitor routes (admin login page handles its own Turnstile widget)
-  const turnstileOn = isTruthyConfig(primary.turnstile_enabled)
-  if (turnstileOn && primary.verified !== true && route.path !== '/admin') {
-    if (!turnstileSiteKey.value) {
-      configError.value = 'Turnstile is enabled but site key is missing.'
-      return false
-    }
-    needsTurnstile.value = true
-    return false
-  }
-
-  needsTurnstile.value = false
   return true
 }
+
+const visitorTurnstileRequired = computed(() =>
+  shouldRequireVisitorTurnstile({
+    configLoaded: configLoaded.value,
+    turnstileEnabled: turnstileEnabled.value,
+    turnstileVerified: turnstileVerified.value,
+    isAdminRoute: isAdminRoute.value,
+    isPublicSite: isPublicSite.value,
+    isLoggedIn: isLoggedIn.value
+  })
+)
+
+const needsTurnstile = computed(() => visitorTurnstileRequired.value && Boolean(turnstileSiteKey.value))
+const effectiveConfigError = computed(() =>
+  configError.value || (visitorTurnstileRequired.value && !turnstileSiteKey.value
+    ? 'Turnstile is enabled but site key is missing.'
+    : '')
+)
 
 const bootstrap = async ({ forceVerify = false } = {}) => {
   configError.value = ''
   const configs = await loadSiteConfigsOnce({ forceVerify })
-  const ready = applyConfigResults(configs)
-  configReady.value = ready
-  if (ready && forceVerify) {
+  const loaded = applyConfigResults(configs)
+  configLoaded.value = loaded
+  if (loaded && forceVerify && !needsTurnstile.value && !effectiveConfigError.value) {
     routeRefreshKey.value += 1
   }
 }
@@ -218,15 +224,23 @@ const handleTurnstileVerified = async () => {
 }
 
 registerTurnstileChallengeHandler(() => {
-  if (route.path === '/admin') return
-  if (turnstileSiteKey.value) {
-    needsTurnstile.value = true
-    configReady.value = false
-  } else {
+  if (isAdminRoute.value) return
+  turnstileVerified.value = false
+  turnstileEnabled.value = true
+  if (!turnstileSiteKey.value) {
     resetConfigCache()
     bootstrap({ forceVerify: false })
   }
 })
+
+watch(
+  () => route.path,
+  () => {
+    if (configLoaded.value && !isPublicSite.value && !isLoggedIn.value && !isAdminRoute.value) {
+      router.replace('/admin').catch(() => {})
+    }
+  }
+)
 
 watch(
   () => embedParams.value.theme,
@@ -266,7 +280,7 @@ onMounted(() => {
     window.addEventListener('keydown', handleEmbedKeydown)
   }
   bootstrap({ forceVerify: false }).then(() => {
-    if (configReady.value && !adminEmbedBlocked.value) {
+    if (showApp.value) {
       notifyEmbedReady()
     }
   })
@@ -279,7 +293,7 @@ onBeforeUnmount(() => {
   }
 })
 
-const showApp = computed(() => configReady.value && !needsTurnstile.value && !configError.value && !adminEmbedBlocked.value)
+const showApp = computed(() => configLoaded.value && !needsTurnstile.value && !effectiveConfigError.value && !adminEmbedBlocked.value)
 const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLoggedIn.value && !visitorPreviewMode.value)
 </script>
 
@@ -339,13 +353,13 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
 
       <!-- Exposed Config Load Error -->
       <div
-        v-else-if="configError"
+        v-else-if="effectiveConfigError"
         class="mx-auto my-14 max-w-lg px-4"
       >
         <div class="emerald-surface space-y-3 rounded-xl border border-rose-500/35 bg-rose-500/8 p-5 text-xs">
           <div class="flex items-center gap-2 font-semibold text-rose-500">
             <Icon icon="tabler:alert-circle" width="18" height="18" />
-            <span>{{ t('loadError') }}: {{ configError }}</span>
+            <span>{{ t('loadError') }}: {{ effectiveConfigError }}</span>
           </div>
           <p class="text-muted-foreground">{{ t('corsHint') }}</p>
           <button
