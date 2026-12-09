@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
 import { adminPost, BILLING_CYCLES, CURRENCY_OPTIONS } from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
@@ -38,7 +38,8 @@ const enabled = reactive({
   auto_update: false,
   is_hidden: false,
   connection_mode: false,
-  report_interval: false
+  report_interval: false,
+  traffic_overage_action: false
 })
 
 const values = reactive({
@@ -50,7 +51,19 @@ const values = reactive({
   auto_update: false,
   is_hidden: false,
   connection_mode: 'auto',
-  report_interval: 60
+  report_interval: 60,
+  traffic_overage_action: 'none',
+  traffic_throttle_kbps: ''
+})
+
+const overageOptions = computed(() => [
+  { value: 'none', label: t('serverTrafficOverageNone') },
+  { value: 'throttle', label: t('serverTrafficOverageThrottle') },
+  { value: 'shutdown', label: t('serverTrafficOverageShutdown') }
+])
+
+watch(() => values.traffic_overage_action, (next) => {
+  if (next !== 'throttle') values.traffic_throttle_kbps = ''
 })
 
 watch(() => props.open, (isOpen) => {
@@ -83,6 +96,8 @@ const submit = async () => {
         traffic_limit: srv.traffic_limit ?? '',
         traffic_calc_type: srv.traffic_calc_type || 'total',
         traffic_alert_percent: srv.traffic_alert_percent ?? null,
+        traffic_overage_action: srv.traffic_overage_action || 'none',
+        traffic_throttle_kbps: srv.traffic_throttle_kbps ?? null,
         interface: srv.interface || '',
         reset_day: srv.reset_day ?? 1,
         collect_interval: srv.collect_interval ?? 0,
@@ -107,6 +122,12 @@ const submit = async () => {
       for (const k of activeKeys) {
         if (k === 'auto_renewal' || k === 'auto_update' || k === 'is_hidden') {
           payload[k] = values[k] ? 1 : 0
+        } else if (k === 'traffic_overage_action') {
+          payload.traffic_overage_action = values.traffic_overage_action
+          payload.traffic_throttle_kbps =
+            values.traffic_overage_action === 'throttle' && String(values.traffic_throttle_kbps).trim() !== ''
+              ? Math.max(1, Math.round(Number(values.traffic_throttle_kbps)))
+              : null
         } else {
           payload[k] = values[k]
         }
@@ -191,6 +212,26 @@ const submit = async () => {
                 <span>{{ t('serverReportIntervalLabel') }}</span>
               </label>
               <SegmentedControl v-model="values.report_interval" :options="REPORT_INTERVAL_OPTIONS" :disabled="!enabled.report_interval" size="sm" />
+            </div>
+
+            <div class="rounded-xl border border-border/70 p-3 sm:col-span-2">
+              <label class="mb-1.5 flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                <input v-model="enabled.traffic_overage_action" type="checkbox" class="accent-emerald-600">
+                <span>{{ t('serverTrafficOverageLabel') }}</span>
+              </label>
+              <SegmentedControl v-model="values.traffic_overage_action" :options="overageOptions" :disabled="!enabled.traffic_overage_action" size="sm" />
+              <div v-if="enabled.traffic_overage_action && values.traffic_overage_action === 'throttle'" class="mt-2 flex items-center gap-2">
+                <label class="shrink-0 text-[11px] text-muted-foreground">{{ t('serverTrafficThrottleKbpsLabel') }}</label>
+                <input
+                  v-model="values.traffic_throttle_kbps"
+                  type="number"
+                  min="1"
+                  max="100000000"
+                  step="1"
+                  :placeholder="t('serverTrafficThrottlePlaceholder')"
+                  class="h-8 w-full max-w-[220px] rounded-lg border border-input bg-background px-2.5 font-mono text-foreground"
+                >
+              </div>
             </div>
           </div>
 

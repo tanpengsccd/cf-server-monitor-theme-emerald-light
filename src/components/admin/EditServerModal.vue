@@ -47,6 +47,8 @@ const form = reactive({
   traffic_calc_type: 'total',
   reset_day: 1,
   traffic_alert_percent: '',
+  traffic_overage_action: 'none',
+  traffic_throttle_kbps: '',
   collect_interval: 0,
   report_interval: 60,
   connection_mode: 'auto',
@@ -100,6 +102,18 @@ const ddnsCanSync = computed(() =>
 )
 
 const isTruthy = (v) => v === true || v === 1 || v === '1' || v === 'true'
+const hasTrafficLimit = computed(() => {
+  const n = Number(form.traffic_limit)
+  return Number.isFinite(n) && n > 0
+})
+const overageOptions = computed(() => [
+  { value: 'none', label: t('serverTrafficOverageNone') },
+  { value: 'throttle', label: t('serverTrafficOverageThrottle') },
+  { value: 'shutdown', label: t('serverTrafficOverageShutdown') }
+])
+watch(() => form.traffic_overage_action, (next) => {
+  if (next !== 'throttle') form.traffic_throttle_kbps = ''
+})
 
 const extraJsonInvalid = computed(() => {
   const raw = extraJsonText.value.trim()
@@ -134,6 +148,12 @@ watch(
     form.traffic_calc_type = srv.traffic_calc_type || 'total'
     form.reset_day = Number(srv.reset_day ?? 1)
     form.traffic_alert_percent = srv.traffic_alert_percent ?? ''
+    const rawOverage = String(srv.traffic_overage_action || 'none').toLowerCase()
+    form.traffic_overage_action = ['none', 'throttle', 'shutdown'].includes(rawOverage) ? rawOverage : 'none'
+    form.traffic_throttle_kbps =
+      form.traffic_overage_action === 'throttle' && srv.traffic_throttle_kbps != null
+        ? String(srv.traffic_throttle_kbps)
+        : ''
     form.collect_interval = Number(srv.collect_interval ?? 0)
     form.report_interval = Number(srv.report_interval || 60)
     form.connection_mode = srv.connection_mode || 'auto'
@@ -257,6 +277,11 @@ const submit = async () => {
       traffic_calc_type: form.traffic_calc_type,
       reset_day: Number(form.reset_day) || 0,
       traffic_alert_percent: form.traffic_alert_percent,
+      traffic_overage_action: hasTrafficLimit.value ? form.traffic_overage_action : 'none',
+      traffic_throttle_kbps:
+        hasTrafficLimit.value && form.traffic_overage_action === 'throttle' && String(form.traffic_throttle_kbps).trim() !== ''
+          ? Math.max(1, Math.round(Number(form.traffic_throttle_kbps)))
+          : null,
       collect_interval: Number(form.collect_interval) || 0,
       report_interval: Number(form.report_interval) || 60,
       connection_mode: form.connection_mode,
@@ -394,6 +419,34 @@ const submit = async () => {
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverTrafficAlertLabel') }}</label>
               <input v-model="form.traffic_alert_percent" type="number" min="0" max="100" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+            </div>
+            <div class="col-span-2 sm:col-span-3">
+              <label class="mb-1 block font-medium text-foreground">{{ t('serverTrafficOverageLabel') }}</label>
+              <LockedControlGuard :locked="!hasTrafficLimit" :reason="t('serverTrafficOverageLockReason')">
+                <SegmentedControl
+                  v-model="form.traffic_overage_action"
+                  size="sm"
+                  :options="overageOptions"
+                />
+              </LockedControlGuard>
+              <div v-if="hasTrafficLimit && form.traffic_overage_action === 'throttle'" class="mt-2 flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                <label class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('serverTrafficThrottleKbpsLabel') }}</label>
+                <input
+                  v-model="form.traffic_throttle_kbps"
+                  type="number"
+                  min="1"
+                  max="100000000"
+                  step="1"
+                  :placeholder="t('serverTrafficThrottlePlaceholder')"
+                  class="h-8 w-full max-w-[240px] rounded-lg border border-input bg-background px-2.5 font-mono text-foreground focus:border-emerald-500 focus:outline-none"
+                >
+              </div>
+              <p v-if="hasTrafficLimit && form.traffic_overage_action === 'throttle'" class="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                {{ t('serverTrafficThrottleHint') }}
+              </p>
+              <p v-else-if="hasTrafficLimit && form.traffic_overage_action === 'shutdown'" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                {{ t('serverTrafficShutdownHint') }}
+              </p>
             </div>
           </div>
 
