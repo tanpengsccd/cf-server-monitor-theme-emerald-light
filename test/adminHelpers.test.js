@@ -4,6 +4,7 @@ import en from '../src/locales/en.js'
 import zh from '../src/locales/zh.js'
 import {
   areAdminRouteQueriesEqual,
+  BILLING_CYCLES,
   buildAdminRouteQuery,
   buildCloudflareTokenTemplateUrl,
   buildCloudflareTurnstileDashboardUrl,
@@ -11,6 +12,7 @@ import {
   ddnsRecordTypesToFlags,
   isValidFqdn,
   mergeAdminServerFields,
+  normalizeBillingCycle,
   normalizeGithubTreeUrl,
   parseBackupJson,
   parseDdnsDomains
@@ -339,4 +341,24 @@ test('formatAgentVersion avoids double-v prefix and computeBinarySpeedAxis produ
   const axisZero = computeBinarySpeedAxis([0, null])
   assert.equal(axisZero.max, 4096)
   assert.equal(axisZero.interval, 1024)
+})
+
+test('BILLING_CYCLES and normalizeBillingCycle match CFSM canonical schema values and handle legacy aliases', () => {
+  const canonicalValues = BILLING_CYCLES.map(b => b.value)
+  assert.deepEqual(canonicalValues, ['month', 'quarter', 'half_year', 'year', 'two_years', 'three_years', 'four_years', 'five_years'])
+
+  // Real backend values map identically and exist in BILLING_CYCLES so select is never blank
+  assert.equal(normalizeBillingCycle('year'), 'year')
+  assert.equal(normalizeBillingCycle('month'), 'month')
+  assert.equal(normalizeBillingCycle('quarter'), 'quarter')
+  assert.equal(normalizeBillingCycle('half_year'), 'half_year')
+  assert.equal(normalizeBillingCycle('three_years'), 'three_years')
+
+  // Legacy aliases map cleanly onto canonical backend values
+  assert.equal(normalizeBillingCycle('yearly'), 'year')
+  assert.equal(normalizeBillingCycle('monthly'), 'month')
+  assert.equal(normalizeBillingCycle('quarterly'), 'quarter')
+  assert.equal(normalizeBillingCycle('semi_annual'), 'half_year')
+  assert.equal(normalizeBillingCycle(''), 'month')
+  assert.equal(normalizeBillingCycle(null), 'month')
 })

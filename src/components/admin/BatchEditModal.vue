@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
-import { adminPost, BILLING_CYCLES, CURRENCY_OPTIONS } from '../../utils/adminApi.js'
+import { adminPost, BILLING_CYCLES, CURRENCY_OPTIONS, normalizeBillingCycle } from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
 import SegmentedControl from './SegmentedControl.vue'
 
@@ -46,7 +46,7 @@ const values = reactive({
   server_group: 'Default',
   tags: '',
   currency: '$',
-  billing_cycle: 'monthly',
+  billing_cycle: 'month',
   auto_renewal: false,
   auto_update: false,
   is_hidden: false,
@@ -89,7 +89,7 @@ const submit = async () => {
         tags: srv.tags || '',
         note: srv.note || '',
         price: srv.price ?? '',
-        billing_cycle: srv.billing_cycle || 'monthly',
+        billing_cycle: normalizeBillingCycle(srv.billing_cycle),
         auto_renewal: srv.auto_renewal ? 1 : 0,
         currency: srv.currency || '$',
         expire_date: srv.expire_date || '',

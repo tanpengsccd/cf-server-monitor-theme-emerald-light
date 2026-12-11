@@ -215,25 +215,26 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
-    <!-- Top Back + Title + Edit bar (hidden in embed=1 mode to avoid duplicate modal chrome) -->
+    <!-- Top Back + Title + Edit bar (hidden in embed=1 mode; on <640px mobile, Back & Edit share row 1 and long node title gets full-width row 2) -->
     <div v-if="!embedMode" class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex min-w-0 flex-1 items-center gap-2.5">
-        <button
-          type="button"
-          class="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-          @click="router.push('/')"
-        >
-          <Icon icon="tabler:arrow-left" width="15" height="15" class="shrink-0" />
-          <span>{{ t('backHome') }}</span>
-        </button>
+      <button
+        type="button"
+        class="order-1 inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        @click="router.push('/')"
+      >
+        <Icon icon="tabler:arrow-left" width="15" height="15" class="shrink-0" />
+        <span>{{ t('backHome') }}</span>
+      </button>
 
-        <template v-if="server">
-          <span
-            class="inline-block size-2.5 shrink-0 rounded-full"
-            :class="isServerOnline(server) ? 'bg-emerald-500' : 'bg-rose-500'"
-          />
-          <h1 class="min-w-0 break-words text-base font-bold leading-snug text-foreground">{{ server.name }}</h1>
-        </template>
+      <div
+        v-if="server"
+        class="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto sm:flex-1"
+      >
+        <span
+          class="inline-block size-2.5 shrink-0 rounded-full"
+          :class="isServerOnline(server) ? 'bg-emerald-500' : 'bg-rose-500'"
+        />
+        <h1 class="min-w-0 break-words text-base font-bold leading-snug text-foreground">{{ server.name }}</h1>
       </div>
 
       <button
@@ -241,7 +242,7 @@ onBeforeUnmount(() => {
         type="button"
         :disabled="editHydrating"
         :title="t('editNodeTip')"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 dark:hover:text-emerald-400"
+        class="order-2 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 sm:order-3 dark:hover:text-emerald-400"
         @click="handleOpenEdit"
       >
         <Icon :icon="editHydrating ? 'tabler:loader-2' : 'tabler:edit'" :class="editHydrating ? 'animate-spin' : ''" width="14" height="14" />

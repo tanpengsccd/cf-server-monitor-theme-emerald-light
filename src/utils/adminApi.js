@@ -21,16 +21,58 @@ export const APPEARANCE_FIELDS = [
 ]
 
 export const BILLING_CYCLES = [
-  { value: 'monthly', labelZh: '月付', labelEn: 'Monthly' },
-  { value: 'quarterly', labelZh: '季付', labelEn: 'Quarterly' },
-  { value: 'semi_annual', labelZh: '半年付', labelEn: 'Semi-Annual' },
-  { value: 'yearly', labelZh: '年付', labelEn: 'Yearly' },
+  { value: 'month', labelZh: '月付', labelEn: 'Monthly' },
+  { value: 'quarter', labelZh: '季付', labelEn: 'Quarterly' },
+  { value: 'half_year', labelZh: '半年付', labelEn: 'Half-Yearly' },
+  { value: 'year', labelZh: '年付', labelEn: 'Yearly' },
   { value: 'two_years', labelZh: '两年付', labelEn: '2 Years' },
   { value: 'three_years', labelZh: '三年付', labelEn: '3 Years' },
-  { value: 'five_years', labelZh: '五年付', labelEn: '5 Years' },
-  { value: 'permanent', labelZh: '永久', labelEn: 'Lifetime' },
-  { value: 'free', labelZh: '免费', labelEn: 'Free' }
+  { value: 'four_years', labelZh: '四年付', labelEn: '4 Years' },
+  { value: 'five_years', labelZh: '五年付', labelEn: '5 Years' }
 ]
+
+const BILLING_CYCLE_ALIAS_MAP = new Map([
+  ['month', 'month'],
+  ['monthly', 'month'],
+  ['1m', 'month'],
+  ['m', 'month'],
+  ['quarter', 'quarter'],
+  ['quarterly', 'quarter'],
+  ['3m', 'quarter'],
+  ['q', 'quarter'],
+  ['half_year', 'half_year'],
+  ['semi_annual', 'half_year'],
+  ['semiannual', 'half_year'],
+  ['halfyear', 'half_year'],
+  ['6m', 'half_year'],
+  ['hy', 'half_year'],
+  ['year', 'year'],
+  ['yearly', 'year'],
+  ['annual', 'year'],
+  ['annually', 'year'],
+  ['1y', 'year'],
+  ['y', 'year'],
+  ['two_years', 'two_years'],
+  ['2y', 'two_years'],
+  ['three_years', 'three_years'],
+  ['3y', 'three_years'],
+  ['four_years', 'four_years'],
+  ['4y', 'four_years'],
+  ['five_years', 'five_years'],
+  ['5y', 'five_years']
+])
+
+/**
+ * Normalizes backend/legacy billing_cycle values onto the canonical CFSM schema
+ * enum (`month` | `quarter` | `half_year` | `year` | `two_years`..`five_years`)
+ * so EditServerModal & BatchEditModal never render a blank select or overwrite
+ * production billing cycles on save.
+ */
+export const normalizeBillingCycle = (value) => {
+  const key = String(value || '').trim().toLowerCase()
+  if (!key) return 'month'
+  return BILLING_CYCLE_ALIAS_MAP.get(key) || 'month'
+}
 
 export const CURRENCY_OPTIONS = [
   { symbol: '$', nameZh: '美元 (USD)', nameEn: 'USD' },

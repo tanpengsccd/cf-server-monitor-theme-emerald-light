@@ -9,6 +9,7 @@ import {
   DDNS_TTL_OPTIONS,
   ddnsFlagsToRecordTypes,
   ddnsRecordTypesToFlags,
+  normalizeBillingCycle,
   parseDdnsDomains
 } from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
@@ -41,7 +42,7 @@ const form = reactive({
   note: '',
   currency: '$',
   price: '',
-  billing_cycle: 'monthly',
+  billing_cycle: 'month',
   expire_date: '',
   traffic_limit: '',
   traffic_calc_type: 'total',
@@ -142,7 +143,7 @@ watch(
     form.note = srv.note || ''
     form.currency = srv.currency || '$'
     form.price = srv.price ?? ''
-    form.billing_cycle = srv.billing_cycle || 'monthly'
+    form.billing_cycle = normalizeBillingCycle(srv.billing_cycle)
     form.expire_date = srv.expire_date || ''
     form.traffic_limit = srv.traffic_limit ?? ''
     form.traffic_calc_type = srv.traffic_calc_type || 'total'
@@ -271,7 +272,7 @@ const submit = async () => {
       note: form.note,
       currency: form.currency,
       price: form.price,
-      billing_cycle: form.billing_cycle,
+      billing_cycle: normalizeBillingCycle(form.billing_cycle),
       expire_date: form.expire_date,
       traffic_limit: form.traffic_limit,
       traffic_calc_type: form.traffic_calc_type,
@@ -656,12 +657,13 @@ onBeforeUnmount(() => {
                     {{ ddnsBusy === 'save' ? '...' : t('ddnsSaveOnly') }}
                   </button>
                   <LockedControlGuard :locked="!ddnsCanSync" :reason="t('ddnsDomainRequiredLockReason')" :block="false">
-                    <button type="button" :disabled="Boolean(ddnsBusy) || !ddnsCanSync" class="h-7 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950" @click="saveDdns({ syncAfter: true })">
+                    <button type="button" :disabled="Boolean(ddnsBusy) || !ddnsCanSync" class="h-7 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300" @click="saveDdns({ syncAfter: true })">
                       {{ ddnsBusy === 'sync' ? '...' : t('ddnsSaveAndSync') }}
                     </button>
                   </LockedControlGuard>
                 </div>
               </div>
+              <p class="text-[11px] text-muted-foreground">{{ t('ddnsIndependentSaveHint') }}</p>
             </div>
           </div>
 

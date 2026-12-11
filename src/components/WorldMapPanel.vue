@@ -1,6 +1,6 @@
 <script setup>
 import { registerMap } from 'echarts/core'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import VChart from 'vue-echarts'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useTheme } from '../composables/useTheme.js'
@@ -71,9 +71,20 @@ const { isDark } = useTheme()
 const { perf } = usePerformanceSettings()
 const mapReady = ref(cachedMapReady)
 const mapContainerRef = ref(null)
+const chartRef = ref(null)
 const mapWidth = ref(900)
 const mapHeight = ref(280)
 let mapResizeObserver = null
+
+const triggerChartResize = () => {
+  nextTick(() => {
+    try {
+      chartRef.value?.resize?.()
+    } catch {
+      // ignore
+    }
+  })
+}
 
 onMounted(async () => {
   if (mapContainerRef.value && typeof ResizeObserver !== 'undefined') {
@@ -82,6 +93,7 @@ onMounted(async () => {
       if (rect && rect.width > 0 && rect.height > 0) {
         mapWidth.value = Math.round(rect.width)
         mapHeight.value = Math.round(rect.height)
+        triggerChartResize()
       }
     }
     updateSize()
@@ -91,6 +103,7 @@ onMounted(async () => {
   if (!mapReady.value) {
     mapReady.value = await ensureWorldMapRegistered()
   }
+  triggerChartResize()
 })
 
 onBeforeUnmount(() => {
@@ -359,7 +372,10 @@ const handleChartClick = (params) => {
       <!-- 2D World Map Canvas with Real Country Outlines -->
       <div ref="mapContainerRef" class="h-40 w-full sm:h-72">
         <VChart
+          ref="chartRef"
+          :key="mapReady ? 'geo' : 'fallback'"
           :option="option"
+          :update-options="{ notMerge: true }"
           autoresize
           class="h-full w-full"
           @click="handleChartClick"

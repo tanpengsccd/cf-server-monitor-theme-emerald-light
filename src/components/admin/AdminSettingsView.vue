@@ -141,6 +141,34 @@ const turnstileModeHint = computed(() => {
   return t('cfTurnstileModeManagedDesc')
 })
 
+// Mutually exclusive 3-state protection scope mapped cleanly onto backend booleans:
+// 'off' -> neither, 'login' -> login-only (recommended), 'global' -> full site + login
+const turnstileScope = computed({
+  get: () => {
+    if (form.turnstile_enabled) return 'global'
+    if (form.turnstile_login_enabled) return 'login'
+    return 'off'
+  },
+  set: (val) => {
+    if (val === 'global') {
+      form.turnstile_enabled = true
+      form.turnstile_login_enabled = true
+    } else if (val === 'login') {
+      form.turnstile_enabled = false
+      form.turnstile_login_enabled = true
+    } else {
+      form.turnstile_enabled = false
+      form.turnstile_login_enabled = false
+    }
+  }
+})
+
+const turnstileScopeHint = computed(() => {
+  if (turnstileScope.value === 'global') return t('cfTurnstileGlobalSub')
+  if (turnstileScope.value === 'login') return t('cfTurnstileLoginSub')
+  return t('cfTurnstileScopeOffSub')
+})
+
 const isTgChannelReady = computed(() => {
   if (!tgChannelEnabled.value) return false
   const tok = String(form.tg_bot_token || '').trim()
@@ -1431,31 +1459,31 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Verification Switches (Locked until Site Key & Secret Key are filled) -->
+            <!-- Mutually Exclusive Verification Scope (Locked until Site Key & Secret Key are filled) -->
             <LockedControlGuard :locked="!hasTurnstileKeys" :reason="t('secLockNeedTurnstileKeys')">
-              <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-4 sm:grid-cols-2">
-                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-border/60 px-3.5 py-2.5">
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
-                      <span>{{ t('secTurnstileLogin') }}</span>
-                      <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{{ t('cfTurnstileRecommendedTag') }}</span>
-                      <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
-                    </div>
-                    <p class="mt-0.5 text-[11px] text-muted-foreground">{{ t('cfTurnstileLoginSub') }}</p>
+              <div class="space-y-2 border-t border-border/60 pt-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 font-medium text-foreground">
+                    <span>{{ t('cfTurnstileScopeLabel') }}</span>
+                    <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
                   </div>
-                  <input v-model="form.turnstile_login_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-emerald-600">
-                </label>
-
-                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-border/60 px-3.5 py-2.5">
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
-                      <span>{{ t('secTurnstileGlobal') }}</span>
-                      <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
-                    </div>
-                    <p class="mt-0.5 text-[11px] text-muted-foreground">{{ t('cfTurnstileGlobalSub') }}</p>
-                  </div>
-                  <input v-model="form.turnstile_enabled" :disabled="!hasTurnstileKeys" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-emerald-600">
-                </label>
+                  <span
+                    v-if="turnstileScope === 'login'"
+                    class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  >
+                    {{ t('cfTurnstileRecommendedTag') }}
+                  </span>
+                </div>
+                <SegmentedControl
+                  v-model="turnstileScope"
+                  :disabled="!hasTurnstileKeys"
+                  :options="[
+                    { value: 'off', label: t('cfTurnstileScopeOff') },
+                    { value: 'login', label: t('cfTurnstileScopeLogin') },
+                    { value: 'global', label: t('cfTurnstileScopeGlobal') }
+                  ]"
+                />
+                <p class="text-[11px] leading-relaxed text-muted-foreground">{{ turnstileScopeHint }}</p>
               </div>
             </LockedControlGuard>
           </section>

@@ -20,6 +20,7 @@ const router = useRouter()
 const route = useRoute()
 const { themeMode, cycleThemeMode } = useTheme()
 const {
+  sidebarExpanded,
   mobileSidebarOpen,
   visitorPreviewMode,
   activeAdminTab,
@@ -52,6 +53,13 @@ const wsBadge = computed(() => {
 })
 
 const isAdminLoginRoute = computed(() => route.path === '/admin' && !props.isLoggedIn)
+// Only show live WS badge on routes that maintain an active telemetry socket
+// (hide on /admin login gate and static admin tabs like Settings, API/MCP, DB, Theme Store)
+const isStaticAdminTab = computed(() =>
+  props.showAdminChrome && route.path === '/admin' && activeAdminTab.value !== 'servers'
+)
+const showWsBadge = computed(() => !isAdminLoginRoute.value && !isStaticAdminTab.value)
+const hideDesktopDuplicateBrand = computed(() => Boolean(props.showAdminChrome && sidebarExpanded.value))
 
 const settingsSectionLabel = computed(() => {
   const map = {
@@ -64,13 +72,18 @@ const settingsSectionLabel = computed(() => {
   return map[activeSettingsSection.value] || t('navSettingsDisplay')
 })
 
-const adminBreadcrumb = computed(() => {
-  if (!props.showAdminChrome || route.path !== '/admin') return ''
-  if (activeAdminTab.value === 'settings') return `${t('navSettings')} / ${settingsSectionLabel.value}`
-  if (activeAdminTab.value === 'apiMcp') return t('navApiMcp')
-  if (activeAdminTab.value === 'database') return t('navDatabase')
-  if (activeAdminTab.value === 'themeStore') return t('navThemeStore')
-  return ''
+const adminBreadcrumbSegments = computed(() => {
+  if (!props.showAdminChrome || route.path !== '/admin') return []
+  if (activeAdminTab.value === 'settings') {
+    return [
+      { label: t('navSettings'), clickable: true, onClick: () => navigateAdmin('settings', 'display') },
+      { label: settingsSectionLabel.value, clickable: false }
+    ]
+  }
+  if (activeAdminTab.value === 'apiMcp') return [{ label: t('navApiMcp'), clickable: false }]
+  if (activeAdminTab.value === 'database') return [{ label: t('navDatabase'), clickable: false }]
+  if (activeAdminTab.value === 'themeStore') return [{ label: t('navThemeStore'), clickable: false }]
+  return []
 })
 
 const handleLogoClick = () => {
@@ -105,27 +118,58 @@ const handleOpenAdmin = () => {
           <Icon icon="tabler:menu-2" width="18" height="18" />
         </button>
 
-        <button
-          type="button"
-          class="flex min-w-0 items-center gap-2.5 text-left"
-          @click="handleLogoClick"
-        >
-          <img
-            v-if="!showAdminChrome"
-            :src="faviconSrc"
-            :alt="siteTitle"
-            class="size-7 shrink-0 rounded-md"
-            @error="e => { e.target.style.display = 'none' }"
+        <div class="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            class="flex min-w-0 items-center gap-2 text-left"
+            :class="hideDesktopDuplicateBrand ? 'md:hidden' : ''"
+            @click="handleLogoClick"
           >
-          <span class="truncate text-base font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
-          <span
-            v-if="adminBreadcrumb"
-            class="hidden truncate text-xs font-medium text-muted-foreground sm:inline"
+            <img
+              v-if="!showAdminChrome"
+              :src="faviconSrc"
+              :alt="siteTitle"
+              class="size-7 shrink-0 rounded-md"
+              @error="e => { e.target.style.display = 'none' }"
+            >
+            <span class="truncate text-base font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
+          </button>
+
+          <!-- Expanded-sidebar desktop root breadcrumb (avoids duplicating Cloudflare SM next to 240px sidebar) -->
+          <button
+            v-if="hideDesktopDuplicateBrand"
+            type="button"
+            class="hidden truncate text-sm font-semibold tracking-tight transition-colors md:inline-flex"
+            :class="adminBreadcrumbSegments.length ? 'text-muted-foreground hover:text-foreground' : 'text-foreground'"
+            @click="handleLogoClick"
           >
-            / {{ adminBreadcrumb }}
-          </span>
+            {{ t('navServers') }}
+          </button>
+
+          <!-- Clickable Admin Sub-Page Breadcrumb -->
+          <nav
+            v-if="adminBreadcrumbSegments.length"
+            aria-label="Breadcrumb"
+            class="hidden min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground sm:flex"
+          >
+            <template v-for="(seg, idx) in adminBreadcrumbSegments" :key="`${idx}-${seg.label}`">
+              <span class="opacity-50">/</span>
+              <button
+                v-if="seg.clickable"
+                type="button"
+                class="truncate transition-colors hover:text-foreground"
+                @click="seg.onClick"
+              >
+                {{ seg.label }}
+              </button>
+              <span v-else class="truncate font-semibold text-foreground">
+                {{ seg.label }}
+              </span>
+            </template>
+          </nav>
+
           <span
-            v-if="!isAdminLoginRoute"
+            v-if="showWsBadge"
             class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:px-2"
             :title="wsBadge.label"
             :aria-label="wsBadge.label"
@@ -133,7 +177,7 @@ const handleOpenAdmin = () => {
             <span class="size-1.5 rounded-full" :class="wsBadge.cls" />
             <span class="hidden sm:inline">{{ wsBadge.label }}</span>
           </span>
-        </button>
+        </div>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
@@ -168,11 +212,11 @@ const handleOpenAdmin = () => {
         <!-- Local Browser Performance Switches -->
         <PerformancePopover />
 
-        <!-- Server theme_options editor (logged-in admins only, writes POST /api/theme_options) -->
+        <!-- Server theme_options editor (desktop/tablet; mobile accesses via Settings -> Appearance to keep top bar uncluttered) -->
         <button
           v-if="isLoggedIn"
           type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="hidden h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:inline-flex"
           :title="t('themeOptionsTitle')"
           @click="showThemeOptions = true"
         >

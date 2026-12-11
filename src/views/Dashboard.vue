@@ -508,7 +508,6 @@ const regionChips = computed(() => {
   }
   return Array.from(counts.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
     .map(([code, count]) => {
       const flagCode = getFlagRegionCode(code)
       return {
@@ -875,10 +874,10 @@ const handleOpenEditServer = async (server) => {
 
       <!-- ==================== ADMIN ACTION & REGION FILTER BAR (Logged-in Admin Mode) ==================== -->
       <div v-if="adminMode" class="space-y-2">
-        <!-- Row 1: Region Flag Quick Filter Chips + Right Admin Action Buttons -->
+        <!-- Row 1: Region Filter Chips (shown when World Map is disabled to avoid duplicate rows; active filter badge shown when map is ON) + Admin Actions -->
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <!-- Region Flag Quick Chips -->
-          <div class="flex max-w-full flex-wrap items-center gap-1.5">
+          <!-- Region Flag Quick Chips (fallback when World Map is hidden) -->
+          <div v-if="!perf.showWorldMap" class="flex max-w-full flex-wrap items-center gap-1.5">
             <button
               type="button"
               class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
@@ -903,6 +902,20 @@ const handleOpenEditServer = async (server) => {
               <img v-if="chip.flagUrl" :src="chip.flagUrl" :alt="chip.code" class="size-3.5 rounded-[2px] object-cover" loading="lazy">
               <span>{{ chip.code }}</span>
               <span class="text-[10.5px] opacity-75 tabular-nums">{{ chip.count }}</span>
+            </button>
+          </div>
+          <div v-else class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-if="selectedRegion"
+              type="button"
+              data-region-filter-chip="true"
+              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-2.5 text-xs font-medium text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
+              :title="t('clearFilter')"
+              @click="selectedRegion = ''"
+            >
+              <Icon icon="tabler:map-pin" width="13" height="13" />
+              <span>{{ t('regionFilterLabel') }}: {{ getRegionDisplayName(selectedRegion, currentLang) }}</span>
+              <Icon icon="tabler:x" width="13" height="13" />
             </button>
           </div>
 
