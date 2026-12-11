@@ -28,7 +28,7 @@ export default {
   sortDesc: 'Descending',
   offlineLast: 'Offline Last',
   editNode: 'Edit',
-  editNodeTip: 'Open this server edit modal in /admin',
+  editNodeTip: 'Edit this server (in-place modal on desktop, new tab on narrow screens)',
   editModeSameTab: 'Same Tab',
   editModeNewTab: 'New Tab',
   editModeSwitchToNewTab: 'Current: open edit in same tab (mobile default). Click to switch to new tab.',

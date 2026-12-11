@@ -211,3 +211,29 @@ Across both public monitoring and unified admin workflows, the visual philosophy
 - **NO default-visible drag handles or multi-select checkboxes** in the Admin Servers table — reveal them ONLY when `批量/排序` is toggled ON.
 - **NO purple/violet/cyan AI neon gradients or outer glow shadows** — strictly Botanical Emerald on Cool Alabaster / Obsidian Slate.
 - **NO pure black (`#000000`)** in dark mode, NO generic serif fonts, and NO translucent table row backgrounds over sticky columns.
+- **NO full-page navigation when triggering Edit from a node detail modal/page on desktop viewports** — always open the editor in-place as a stacked modal on wide screens, reserving new-tab navigation strictly for narrow/touch viewports (`isNarrowViewport`).
+
+## 7. Interaction & Overlay Norms (Modal-First & Narrow-Viewport Fallback)
+1. **Single Narrow-Viewport Predicate (`src/utils/viewport.js`)**:
+   - Breakpoint constant: `NARROW_VIEWPORT_BREAKPOINT_PX = 768`.
+   - Predicate: `isNarrowViewport()` returns `true` iff `window.innerWidth < 768` OR `window.matchMedia('(pointer: coarse)').matches`.
+   - Every modal-vs-new-tab decision MUST reuse `shouldOpenEditInNewTab()` / `isNarrowViewport()` from `src/utils/viewport.js` — never duplicate ad-hoc `innerWidth` or User-Agent checks across components.
+2. **Modal-First Secondary/Tertiary Actions (Wide Viewports) + New-Tab Fallback (Narrow Viewports)**:
+   - On wide/desktop viewports (`!isNarrowViewport()`), clicking **Edit (`编辑`)** from ANY node entrypoint — including the node detail modal (`ServerDetailModal`), standalone detail page (`ServerDetail`), server table (`NodeList` in both Admin Mode & Visitor Preview), card grid (`NodeCard`), or install-command modal (`CopyCommandModal`) — MUST open `EditServerModal` **in-place as a modal** without redirecting or reloading the page, preserving live WebSocket telemetry and scroll/filter context.
+   - On narrow or touch viewports (`isNarrowViewport() === true`), clicking **Edit (`编辑`)** degrades to opening the deep link `/admin#/admin?edit=<serverId>` in a **new browser tab** (`window.open(url, '_blank', 'noopener,noreferrer')`) so heavy edit forms get a dedicated full-screen viewport instead of cramped nested overlays.
+3. **Z-Index Stacking Ladder**:
+   - `z-30`: Sticky Settings save bar
+   - `z-40`: Sticky top glass header & left admin sidebar
+   - `z-50`: Primary modals (`ModalDialog` → `ServerDetailModal`, `PingQuickModal`, `LiveConnectionTimeoutModal`)
+   - `z-[55]`: Secondary / stacked editor modals (`EditServerModal`) — reliably layers above `ServerDetailModal`
+   - `z-[60]`: Global Toast notifications (`App.vue`)
+   - `z-[70]`: `⌘K` Settings Command Palette (`SettingsCommandPalette.vue`)
+   - `z-[90]`: `HoverTooltip` popovers
+4. **Stacked Modal Keyboard & Scroll-Lock Hygiene**:
+   - Upper modals (`z-[55]`+) MUST attach their `Escape` listener in the **capture phase** on `window` (`window.addEventListener('keydown', handler, true)`) and call `e.preventDefault(); e.stopPropagation()` so pressing `Esc` closes **only the topmost modal** and never dismisses the underlying `ServerDetailModal`.
+   - Opening a stacked modal MUST record the prior `document.body.style.overflow` value and restore that exact value on close/unmount, preventing scroll-lock leakage when closing an upper modal over a still-open lower modal.
+5. **Authoritative Admin Hydration & Zero Visitor Admin-JS Boundary**:
+   - In visitor-reachable views (`Dashboard.vue`, `ServerDetail.vue`), `EditServerModal` MUST stay lazy (`defineAsyncComponent`) and `adminApi.js` MUST be dynamically imported only when a logged-in user triggers an admin action (`test/complianceAudit.test.js` enforces zero visitor admin-JS leakage).
+   - Before opening `EditServerModal` from contexts that only loaded public telemetry (Visitor Preview or standalone `ServerDetail`), the handler MUST first hydrate authoritative admin fields (`asset_meta`, `ddns`, custom ping targets, traffic overage policy, `is_hidden`, etc.) and `adminSettings` via `hydrateAdminServerForEdit()` so saving NEVER overwrites private fields with defaults.
+6. **Admin Route Query Synchronization**:
+   - Active `/admin` tab and settings section MUST remain bidirectionally synced with URL query parameters (`?tab=...&section=...` via `buildAdminRouteQuery`), ensuring browser reloads (`Cmd+R` / `F5`) always stay on the exact active settings sub-page.

@@ -1,10 +1,9 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
-import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { LATENCY_TIMEFRAMES } from '../utils/constants.js'
 import {
   formatBytes,
@@ -46,7 +45,6 @@ const props = defineProps({
   hiddenColumns: { type: Array, default: () => [] },
   columnWidths: { type: Object, default: () => ({}) },
   latencyWindow: { type: String, default: 'now' },
-  editOpenMode: { type: String, default: 'newTab' },
   sortKey: { type: String, default: 'default' },
   sortDir: { type: Number, default: 1 },
   nowTick: { type: Number, default: () => Date.now() }
@@ -60,7 +58,6 @@ const emit = defineEmits([
   'resize-column',
   'reset-column-width',
   'change-latency-window',
-  'toggle-edit-open-mode',
   'layout-meta',
   'toggle-ddns',
   'edit-ddns',
@@ -74,7 +71,6 @@ const emit = defineEmits([
 ])
 
 const { perf } = usePerformanceSettings()
-const { openEditUrl } = useClientPreferences()
 const scrollContainerRef = ref(null)
 const containerWidth = ref(1440)
 const resizingKey = ref('')
@@ -369,9 +365,6 @@ const rowViewModels = computed(() => {
     const priceText = canShowPrice ? formatServerPrice(server, lang) : ''
     const expireInfo = canShowExpire ? computeExpireSummary(server.expire_date, lang, now) : { configured: false }
     const tags = parseTags(server.tags)
-    const editUrl = props.isLoggedIn
-      ? buildAdminEntryUrl({ editServerId: server.id, apiIndex: server.apiIndex || 0 })
-      : ''
 
     // Build normalized probe lookup per probe key (strictly false=blank, null=Timeout, 0=valid)
     const probes = {}
@@ -417,8 +410,7 @@ const rowViewModels = computed(() => {
       priceText,
       expireInfo,
       tags,
-      probes,
-      editUrl
+      probes
     }
   })
 })
@@ -440,11 +432,6 @@ const forecastBadgeClass = (status) => {
 const handleHeaderSort = (col) => {
   if (!col.sortable || !col.sortKey) return
   emit('sort', col.sortKey)
-}
-
-const openEdit = (vm) => {
-  if (!vm.editUrl) return
-  openEditUrl(vm.editUrl)
 }
 </script>
 
@@ -558,32 +545,6 @@ const openEdit = (vm) => {
                 <Icon :icon="col.isPinnedPref ? 'tabler:pin-filled' : 'tabler:pin'" width="11" height="11" />
               </button>
             </div>
-
-            <!-- Action Column Header: Dual-State Same-Tab / New-Tab Toggle (Visitor Preview only) -->
-            <HoverTooltip v-else-if="col.key === 'actions' && !adminMode" placement="top" max-width="260px">
-              <button
-                type="button"
-                data-edit-mode-toggle="true"
-                class="inline-flex size-5 shrink-0 items-center justify-center rounded border transition-colors"
-                :class="editOpenMode === 'newTab'
-                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  : 'border-border/70 bg-background/60 text-muted-foreground hover:text-foreground'"
-                :aria-label="editOpenMode === 'newTab' ? t('editModeNewTab') : t('editModeSameTab')"
-                @click.stop="emit('toggle-edit-open-mode')"
-              >
-                <Icon :icon="editOpenMode === 'newTab' ? 'tabler:external-link' : 'tabler:corner-down-right'" width="12" height="12" />
-              </button>
-              <template #content>
-                <div class="w-56 space-y-1 text-[11px] leading-relaxed">
-                  <div class="font-semibold text-foreground">
-                    {{ editOpenMode === 'newTab' ? t('editModeNewTab') : t('editModeSameTab') }}
-                  </div>
-                  <p class="text-muted-foreground">
-                    {{ editOpenMode === 'newTab' ? t('editModeSwitchToSameTab') : t('editModeSwitchToNewTab') }}
-                  </p>
-                </div>
-              </template>
-            </HoverTooltip>
 
             <!-- Inline Pin/Unpin button in Detail Mode for other pinnable columns -->
             <button
@@ -1413,7 +1374,7 @@ const openEdit = (vm) => {
                   type="button"
                   class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
                   :aria-label="`${t('editNode')} ${vm.server.name}`"
-                  @click.stop="openEdit(vm)"
+                  @click.stop="emit('edit-server', vm.server)"
                 >
                   <Icon icon="tabler:edit" width="15" height="15" />
                 </button>

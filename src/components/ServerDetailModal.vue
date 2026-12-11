@@ -2,10 +2,10 @@
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl } from '../utils/config.js'
 import { t } from '../utils/i18n.js'
+import { openUrlInNewTab, shouldOpenEditInNewTab } from '../utils/viewport.js'
 import ServerDetailContent from './ServerDetailContent.vue'
 import ModalDialog from './ui/ModalDialog.vue'
 
@@ -13,12 +13,12 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   server: { type: Object, default: null },
   sysConfig: { type: Object, default: () => ({}) },
-  isLoggedIn: { type: Boolean, default: false }
+  isLoggedIn: { type: Boolean, default: false },
+  editLoading: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:open'])
+const emit = defineEmits(['update:open', 'edit-node'])
 const router = useRouter()
-const { openEditUrl } = useClientPreferences()
 
 const online = computed(() => props.server ? isServerOnline(props.server) : false)
 const editUrl = computed(() =>
@@ -26,6 +26,15 @@ const editUrl = computed(() =>
     ? buildAdminEntryUrl({ editServerId: props.server.id, apiIndex: props.server.apiIndex || 0 })
     : ''
 )
+
+const handleEditClick = () => {
+  if (!props.server || !props.isLoggedIn || props.editLoading) return
+  if (shouldOpenEditInNewTab()) {
+    openUrlInNewTab(editUrl.value)
+    return
+  }
+  emit('edit-node', props.server)
+}
 
 const openFullDetailPage = () => {
   if (!props.server) return
@@ -56,10 +65,12 @@ const openFullDetailPage = () => {
       <button
         v-if="editUrl"
         type="button"
-        class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
-        @click="openEditUrl(editUrl)"
+        :disabled="editLoading"
+        :title="t('editNodeTip')"
+        class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 dark:hover:text-emerald-400"
+        @click="handleEditClick"
       >
-        <Icon icon="tabler:edit" width="14" height="14" />
+        <Icon :icon="editLoading ? 'tabler:loader-2' : 'tabler:edit'" :class="editLoading ? 'animate-spin' : ''" width="14" height="14" />
         <span>{{ t('editNode') }}</span>
       </button>
       <button

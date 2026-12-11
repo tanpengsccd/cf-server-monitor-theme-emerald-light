@@ -321,6 +321,104 @@ export const fetchThemeStoreCatalog = async (apiIndex = 0) => {
   return Array.isArray(json?.themes) ? json.themes : []
 }
 
+/**
+ * Merges an authoritative admin server record onto a live public server object.
+ * Guarantees private/admin-only fields (asset_meta, ddns, custom ping targets,
+ * traffic overage policy, hidden/auto-update flags, etc.) are never clobbered by
+ * public telemetry payloads before opening EditServerModal.
+ */
+export function mergeAdminServerFields(live, adminSrv, { apiIndex = 0, key = '', fallbackSortOrder = 0 } = {}) {
+  if (!adminSrv || typeof adminSrv !== 'object') {
+    return live || null
+  }
+  const resolvedKey = key || live?._key || `${apiIndex}:${adminSrv.id}`
+  if (!live) {
+    return {
+      ...adminSrv,
+      _key: resolvedKey,
+      apiIndex,
+      sort_order: adminSrv.sort_order ?? fallbackSortOrder,
+      ddns: adminSrv.ddns || null,
+      asset_meta: adminSrv.asset_meta || null,
+      _adminHydrated: true
+    }
+  }
+  return {
+    ...adminSrv,
+    ...live,
+    // Authoritative admin-managed fields always override public payload
+    name: adminSrv.name ?? live.name,
+    server_group: adminSrv.server_group ?? live.server_group,
+    region: adminSrv.region || live.region || '',
+    tags: adminSrv.tags ?? live.tags,
+    note: adminSrv.note ?? live.note,
+    price: adminSrv.price ?? live.price,
+    currency: adminSrv.currency ?? live.currency,
+    billing_cycle: adminSrv.billing_cycle ?? live.billing_cycle,
+    auto_renewal: adminSrv.auto_renewal ?? live.auto_renewal,
+    expire_date: adminSrv.expire_date ?? live.expire_date,
+    traffic_limit: adminSrv.traffic_limit ?? live.traffic_limit,
+    traffic_calc_type: adminSrv.traffic_calc_type ?? live.traffic_calc_type,
+    traffic_alert_percent: adminSrv.traffic_alert_percent ?? live.traffic_alert_percent,
+    traffic_overage_action: adminSrv.traffic_overage_action ?? live.traffic_overage_action,
+    traffic_throttle_kbps: adminSrv.traffic_throttle_kbps ?? live.traffic_throttle_kbps,
+    reset_day: adminSrv.reset_day ?? live.reset_day,
+    collect_interval: adminSrv.collect_interval ?? live.collect_interval,
+    report_interval: adminSrv.report_interval ?? live.report_interval,
+    wss_report_interval: adminSrv.wss_report_interval ?? live.wss_report_interval,
+    connection_mode: adminSrv.connection_mode ?? live.connection_mode,
+    ping_mode: adminSrv.ping_mode ?? live.ping_mode,
+    interface: adminSrv.interface ?? live.interface,
+    auto_update: adminSrv.auto_update ?? live.auto_update,
+    offline_notify_disabled: adminSrv.offline_notify_disabled ?? live.offline_notify_disabled,
+    is_hidden: adminSrv.is_hidden ?? 0,
+    sort_order: adminSrv.sort_order ?? fallbackSortOrder,
+    asset_meta: adminSrv.asset_meta || null,
+    ddns: adminSrv.ddns || null,
+    custom_ct: adminSrv.custom_ct ?? live.custom_ct,
+    custom_cu: adminSrv.custom_cu ?? live.custom_cu,
+    custom_cm: adminSrv.custom_cm ?? live.custom_cm,
+    custom_bd: adminSrv.custom_bd ?? live.custom_bd,
+    node_1: adminSrv.node_1 ?? live.node_1,
+    node_2: adminSrv.node_2 ?? live.node_2,
+    node_3: adminSrv.node_3 ?? live.node_3,
+    node_4: adminSrv.node_4 ?? live.node_4,
+    rx_correction: adminSrv.rx_correction ?? live.rx_correction,
+    tx_correction: adminSrv.tx_correction ?? live.tx_correction,
+    _key: resolvedKey,
+    apiIndex,
+    _adminHydrated: true
+  }
+}
+
+/**
+ * Fetches authoritative admin server record + global settings on demand for
+ * contexts where the page only loaded public telemetry (e.g. Visitor Preview or
+ * standalone ServerDetail route).
+ */
+export async function hydrateAdminServerForEdit(server, apiIndex = 0) {
+  if (!server?.id) {
+    return { error: 'Missing server id', server: null, settings: null }
+  }
+  const [listRes, cfgRes] = await Promise.all([
+    adminPost({ action: 'list' }, apiIndex),
+    adminPost({ action: 'get_settings' }, apiIndex)
+  ])
+  if (listRes.error) {
+    return { error: listRes.error, server: null, settings: cfgRes?.data?.settings || null }
+  }
+  const rows = Array.isArray(listRes.data?.servers) ? listRes.data.servers : []
+  const adminSrv = rows.find(item => String(item.id) === String(server.id))
+  if (!adminSrv) {
+    return { error: 'Server not found in admin list', server: null, settings: cfgRes?.data?.settings || null }
+  }
+  return {
+    error: '',
+    server: mergeAdminServerFields(server, adminSrv, { apiIndex }),
+    settings: (!cfgRes.error && cfgRes.data?.settings) ? cfgRes.data.settings : {}
+  }
+}
+
 export const parseBackupJson = (rawText) => {
   const parsed = JSON.parse(rawText)
   if (Array.isArray(parsed)) {

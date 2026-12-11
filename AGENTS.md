@@ -1,0 +1,73 @@
+# 项目开发与交互设计规范（Emerald Light Gen-2）
+
+本文件为 `cf-server-monitor-theme-emerald-light` 的项目级工程与交互设计规范，与 [.stitch/DESIGN.md](.stitch/DESIGN.md) 和 [.stitch/SITE.md](.stitch/SITE.md) 共同构成单一事实源。所有新增功能、UI 重构与问题修复均须严格遵循。
+
+---
+
+## 1. 模态优先与窄屏新标签降级规范（核心交互红线）
+
+### 1.1 统一窄屏判定唯一实现
+- **唯一模块**：`src/utils/viewport.js`
+- **常量与函数**：
+  - `NARROW_VIEWPORT_BREAKPOINT_PX = 768`
+  - `isNarrowViewport(win)`：当且仅当 `window.innerWidth < 768` **或** `window.matchMedia('(pointer: coarse)').matches` 时返回 `true`。
+  - `shouldOpenEditInNewTab(win)` / `openUrlInNewTab(url, win)`：统一封装判定与安全打开（`window.open(url, '_blank', 'noopener,noreferrer')`）。
+- **禁止**在各业务组件中手写零散的 `window.innerWidth < ...` 或 User-Agent 正则判定。
+
+### 1.2 桌面端页内模态窗优先，窄屏才开新 Tab
+- **宽屏 / 桌面端（`!isNarrowViewport()`）**：
+  - 点击节点弹出的详情弹窗（`ServerDetailModal.vue`）、独立节点详情页（`ServerDetail.vue`）、节点列表（`NodeList.vue`，含后台模式与访客预览）、节点卡片（`NodeCard.vue`）以及部署命令弹窗（`CopyCommandModal.vue`）中的 **「编辑」** 入口，**一律以页内模态窗（`EditServerModal.vue`）弹出**，严禁跳转到 `/admin?edit=...` 页面打断当前列表筛选状态与 WebSocket 实时监控流。
+  - 在 `ServerDetailModal` 内点击「编辑」时，保持底层详情弹窗打开，编辑保存后底层详情实时刷新。
+- **窄屏 / 触屏端（`isNarrowViewport() === true`）**：
+  - 点击 **「编辑」** 降级为在**新浏览器标签页**打开 `/admin#/admin?edit=<serverId>`（由目标 Tab 中的深链逻辑自动拉起独占编辑视口），避免在小屏幕上叠加多层重表单弹窗造成拥挤与滚动冲突。
+
+### 1.3 模态叠加层栈与无障碍治理
+必须严格遵循以下 `z-index` 分层阶梯，禁止随意使用 `z-[9999]`：
+
+| 层级 | `z-index` | 典型组件 |
+| :--- | :--- | :--- |
+| 设置页吸底保存栏 | `z-30` | `AdminSettingsView.vue` 底部保存条 |
+| 顶部导航栏 / 左侧栏 | `z-40` | `AppHeader.vue`、`AdminSidebar.vue` |
+| 主模态窗（一层弹窗） | `z-50` | `ModalDialog.vue`（`ServerDetailModal`、`PingQuickModal`）、`LiveConnectionTimeoutModal` |
+| 次级 / 编辑模态窗（二层弹窗） | `z-[55]` | `EditServerModal.vue`（叠加于详情模态窗之上） |
+| 全局 Toast 提示 | `z-[60]` | `App.vue` 全局通知条 |
+| `⌘K` 设置命令面板 | `z-[70]` | `SettingsCommandPalette.vue` |
+| 悬浮提示浮层 | `z-[90]` | `HoverTooltip.vue` |
+
+叠加模态窗（`z-[55]` 及以上）必须遵守两条硬性卫生规则：
+1. **Escape 键逐层关闭**：在 `window` 的**捕获阶段**监听 `keydown`（`addEventListener('keydown', fn, true)`），命中 `Escape` 时执行 `e.preventDefault(); e.stopPropagation()` 并只关闭最顶层弹窗，不得误关底层弹窗。
+2. **Body 滚动锁保存与恢复**：打开时记录先前的 `document.body.style.overflow` 再设为 `'hidden'`，关闭或卸载时恢复原值，确保关闭上层编辑弹窗后底层详情弹窗依然锁定背景滚动。
+
+---
+
+## 2. 管理数据权威水合与 Gen-2 访客零管理 JS 边界
+
+1. **编辑前权威水合（防止覆盖私有字段）**：
+   - 公开接口（`/api/servers`、`/api/server`）不含管理员私有字段（`asset_meta`、`ddns`、自定义三网/四节点测速目标、流量超限策略 `traffic_overage_action` / `traffic_throttle_kbps`、`is_hidden`、`auto_update`、`offline_notify_disabled` 等）。
+   - 任何处于「访客预览模式」或独立 `ServerDetail.vue` 路由下触发的编辑弹窗，打开前必须调用 `src/utils/adminApi.js` 的 `hydrateAdminServerForEdit()` 按需拉取 `action: 'list'` 与 `action: 'get_settings'` 并通过 `mergeAdminServerFields()` 合并权威字段；若水合失败必须显式 Toast 报错并中止打开，严禁用残缺公开数据提交保存。
+2. **严格代码分割与合规审计（`test/complianceAudit.test.js`）**：
+   - 在访客可达页面（`Dashboard.vue`、`ServerDetail.vue`、`App.vue` 等）中，管理弹窗必须使用 `defineAsyncComponent(() => import(...))`，`adminApi.js` 必须使用动态 `import()` 并在确认已登录且用户触发操作后才加载，确保未登录访客下载 0 KB 后台 JS。
+   - 禁止在非后台文件中出现 `'/admin/api'`、`'save_settings'` 等后台路由字面量，禁止在前端引入 `setInterval` 轮询。
+
+---
+
+## 3. 后台路由与页面布局规范
+
+1. **地址栏查询参数双向同步**：
+   - `/admin` 下的 `activeAdminTab` 与 `activeSettingsSection` 必须通过 `buildAdminRouteQuery` / `areAdminRouteQueriesEqual` 与浏览器 URL（`?tab=...&section=...`）保持双向同步，确保在任意设置子页按 `Cmd+R` / `F5` 刷新后始终停留在原页面。
+2. **布局与视觉护栏（详见 `.stitch/DESIGN.md`）**：
+   - 后台服务器管理页严格采用**行风格高密度表格**（无卡片网格，批量勾选框与拖拽手柄默认隐藏，仅在开启「批量/排序」时显示）。
+   - 系统设置子页严格采用**单栏垂直流**（`max-w-[880px]`）+ 底部吸底保存栏，禁止 2 列瀑布流错位卡片。
+   - 列表行使用不透明语义底色（浅色 `#f2fbf6`/`#fef0f2`，深色 `#0e1b17`/`#261318`），禁止半透明行覆盖在粘性冻结列下方；遵循 `tabular-nums` 与双主题完整对齐。
+   - **Cloudflare 与 DDNS**：Cloudflare Turnstile 人机验证归属「Cloudflare 与 DDNS」设置子页（第 `03` 区），复用上方凭据并支持一键自动配置与验证模式对比提示。
+
+---
+
+## 4. 验证与发布前门禁
+
+1. 每次改动必须运行并通过：
+   ```bash
+   npm test
+   npm run build:static
+   ```
+2. 每次提交至公共 Git 仓库前，必须对暂存区新增 diff 执行不区分大小写的敏感信息脱敏审查（禁止真实域名、生产 IP、个人邮箱、Cloudflare Account ID、Token 或私有项目名进入仓库；文档与测试统一使用 RFC 2606 `example.com` 与 RFC 5737 测试网段）。

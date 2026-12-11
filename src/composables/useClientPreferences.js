@@ -2,13 +2,11 @@ import { ref, watch } from 'vue'
 import { LATENCY_TIMEFRAMES, STORAGE } from '../utils/constants.js'
 import { DEFAULT_SORT_DIR, isValidSortKey } from '../utils/nodeSort.js'
 import { BASE_ANCHOR_COLUMNS, DEFAULT_PINNED_COLUMNS } from '../utils/tableColumns.js'
+import { isNarrowViewport } from '../utils/viewport.js'
 
 export function detectDefaultEditOpenMode() {
   if (typeof window === 'undefined') return 'newTab'
-  const isCoarsePointer = typeof window.matchMedia === 'function'
-    && window.matchMedia('(pointer: coarse)').matches
-  const isSmallViewport = Number(window.innerWidth) > 0 && window.innerWidth < 768
-  return (isCoarsePointer || isSmallViewport) ? 'same' : 'newTab'
+  return isNarrowViewport(window) ? 'same' : 'newTab'
 }
 
 const readStr = (key) => {

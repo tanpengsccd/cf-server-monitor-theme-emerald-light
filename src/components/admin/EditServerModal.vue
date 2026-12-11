@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
 import {
   adminPost,
@@ -320,13 +320,61 @@ const submit = async () => {
     saving.value = false
   }
 }
+
+// Stacked-modal keyboard & scroll-lock hygiene:
+// Capture-phase Escape listener ensures pressing Esc closes ONLY this top editor modal
+// without closing an underlying ServerDetailModal, and preserves prior body overflow.
+const isVisible = computed(() => Boolean(props.open && props.server))
+let prevBodyOverflow = ''
+let bodyScrollLocked = false
+
+const onCaptureKeydown = (e) => {
+  if (e.key !== 'Escape' || !isVisible.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (!saving.value) {
+    emit('close')
+  }
+}
+
+const lockModalLayer = () => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onCaptureKeydown, true)
+  }
+  if (typeof document !== 'undefined' && !bodyScrollLocked) {
+    prevBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    bodyScrollLocked = true
+  }
+}
+
+const unlockModalLayer = () => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onCaptureKeydown, true)
+  }
+  if (typeof document !== 'undefined' && bodyScrollLocked) {
+    document.body.style.overflow = prevBodyOverflow
+    bodyScrollLocked = false
+  }
+}
+
+watch(isVisible, (visible) => {
+  if (visible) lockModalLayer()
+  else unlockModalLayer()
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  unlockModalLayer()
+})
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open && server"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[3px] sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-3 backdrop-blur-[3px] sm:p-4"
       @click.self="emit('close')"
     >
       <div class="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card shadow-2xl">

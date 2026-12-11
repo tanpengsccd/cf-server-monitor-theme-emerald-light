@@ -10,6 +10,7 @@ import {
   ddnsFlagsToRecordTypes,
   ddnsRecordTypesToFlags,
   isValidFqdn,
+  mergeAdminServerFields,
   normalizeGithubTreeUrl,
   parseBackupJson,
   parseDdnsDomains
@@ -21,6 +22,12 @@ import {
 } from '../src/utils/installCommand.js'
 import { isChunkLoadError } from '../src/utils/chunkRecovery.js'
 import { shouldRequireVisitorTurnstile } from '../src/utils/turnstile.js'
+import {
+  isNarrowViewport,
+  NARROW_VIEWPORT_BREAKPOINT_PX,
+  openUrlInNewTab,
+  shouldOpenEditInNewTab
+} from '../src/utils/viewport.js'
 
 test('zh and en locales have 100% key parity for Gen-2 visitor + admin UI', () => {
   const zhKeys = Object.keys(zh).sort()
@@ -225,4 +232,86 @@ test('isChunkLoadError identifies stale Vite/ESM chunk load failures without fal
   assert.equal(isChunkLoadError(new Error('Importing a module script failed.')), true)
   assert.equal(isChunkLoadError(new Error('Unable to preload CSS for /assets/index.css')), true)
   assert.equal(isChunkLoadError(new Error('Cannot read properties of undefined')), false)
+})
+
+test('isNarrowViewport & shouldOpenEditInNewTab enforce modal-first on desktop and new-tab on narrow/touch screens', () => {
+  assert.equal(NARROW_VIEWPORT_BREAKPOINT_PX, 768)
+  assert.equal(isNarrowViewport(null), false)
+  assert.equal(shouldOpenEditInNewTab(null), false)
+
+  // Desktop wide screen with fine pointer -> modal in-place (false)
+  const desktopWin = {
+    innerWidth: 1440,
+    matchMedia: () => ({ matches: false })
+  }
+  assert.equal(isNarrowViewport(desktopWin), false)
+  assert.equal(shouldOpenEditInNewTab(desktopWin), false)
+
+  // Boundary 768px desktop -> modal in-place (false)
+  const boundaryWin = {
+    innerWidth: 768,
+    matchMedia: () => ({ matches: false })
+  }
+  assert.equal(isNarrowViewport(boundaryWin), false)
+
+  // Narrow viewport (< 768px) -> open new tab (true)
+  const narrowWin = {
+    innerWidth: 767,
+    matchMedia: () => ({ matches: false })
+  }
+  assert.equal(isNarrowViewport(narrowWin), true)
+  assert.equal(shouldOpenEditInNewTab(narrowWin), true)
+
+  // Coarse pointer (touch tablet even >= 768px) -> open new tab (true)
+  const touchWin = {
+    innerWidth: 1024,
+    matchMedia: (q) => ({ matches: q === '(pointer: coarse)' })
+  }
+  assert.equal(isNarrowViewport(touchWin), true)
+  assert.equal(shouldOpenEditInNewTab(touchWin), true)
+
+  // openUrlInNewTab uses strict noopener,noreferrer
+  const openedCalls = []
+  const mockWin = {
+    open: (url, target, features) => openedCalls.push({ url, target, features })
+  }
+  assert.equal(openUrlInNewTab('/admin#/admin?edit=srv-1', mockWin), true)
+  assert.deepEqual(openedCalls, [{
+    url: '/admin#/admin?edit=srv-1',
+    target: '_blank',
+    features: 'noopener,noreferrer'
+  }])
+  assert.equal(openUrlInNewTab('', mockWin), false)
+})
+
+test('mergeAdminServerFields overlays authoritative private admin fields while preserving live telemetry', () => {
+  const live = {
+    id: 'srv-jp-1',
+    _key: '0:srv-jp-1',
+    name: 'Public Name',
+    cpu: 24.5,
+    net_in_speed: 102400,
+    is_hidden: 0
+  }
+  const adminSrv = {
+    id: 'srv-jp-1',
+    name: 'Admin Name',
+    is_hidden: 1,
+    traffic_overage_action: 'throttle',
+    traffic_throttle_kbps: 2048,
+    custom_ct: '203.0.113.10:443',
+    ddns: { enabled: true, domain: 'jp1.example.com', record_types: 'both' },
+    asset_meta: { provider: 'ExampleCloud', ssh_host: '198.51.100.12' }
+  }
+  const merged = mergeAdminServerFields(live, adminSrv, { apiIndex: 0, key: '0:srv-jp-1' })
+  assert.equal(merged.name, 'Admin Name')
+  assert.equal(merged.cpu, 24.5)
+  assert.equal(merged.net_in_speed, 102400)
+  assert.equal(merged.is_hidden, 1)
+  assert.equal(merged.traffic_overage_action, 'throttle')
+  assert.equal(merged.traffic_throttle_kbps, 2048)
+  assert.equal(merged.custom_ct, '203.0.113.10:443')
+  assert.equal(merged.ddns.domain, 'jp1.example.com')
+  assert.equal(merged.asset_meta.provider, 'ExampleCloud')
+  assert.equal(merged._adminHydrated, true)
 })

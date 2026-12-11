@@ -15,11 +15,12 @@ import { usePerformanceSettings } from '../composables/usePerformanceSettings.js
 import { useThemeOptions } from '../composables/useThemeOptions.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
 import { buildServerKey, createLiveSocket, fetchServersAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
-import { getBackendStaticAssetUrl } from '../utils/config.js'
+import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { sortServers } from '../utils/nodeSort.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
 import { appendLiveLatencyPoint, mergeServerSample } from '../utils/sampleMerge.js'
+import { openUrlInNewTab, shouldOpenEditInNewTab } from '../utils/viewport.js'
 
 // Lazy-loaded Admin Modals (zero JS downloaded for unauthenticated visitors!)
 const QuickDdnsModal = defineAsyncComponent(() => import('../components/admin/QuickDdnsModal.vue'))
@@ -55,7 +56,6 @@ const {
   offlineLast,
   selectedGroup,
   latencyWindow,
-  editOpenMode,
   selectSortKey,
   toggleSortDir,
   toggleColumnPin,
@@ -63,7 +63,6 @@ const {
   setColumnWidth,
   resetColumnWidth,
   setLatencyWindow,
-  toggleEditOpenMode,
   resetColumnPreferences
 } = useClientPreferences()
 
@@ -97,9 +96,11 @@ const sysConfig = ref({
 const searchQuery = ref('')
 const nowTick = ref(Date.now())
 
-// Admin-only management state (only populated when adminMode is true)
+// Admin-only management state (only populated when adminMode is true or hydrated on demand)
 const adminApiSecret = ref('')
 const adminSettings = ref({})
+const adminSettingsLoaded = ref(false)
+const editHydrating = ref(false)
 const batchMode = ref(false)
 const selectedIds = ref([])
 const ddnsBusyMap = reactive({})
@@ -317,7 +318,7 @@ const loadAdminOverlay = async () => {
   if (!adminMode.value || destroyed) return
   const apiIdx = selectedApiIndex.value || 0
   try {
-    const { adminPost } = await getAdminApi()
+    const { adminPost, mergeAdminServerFields } = await getAdminApi()
     const [listRes, cfgRes] = await Promise.all([
       adminPost({ action: 'list' }, apiIdx),
       adminPost({ action: 'get_settings' }, apiIdx)
@@ -327,6 +328,7 @@ const loadAdminOverlay = async () => {
     if (!cfgRes.error && cfgRes.data) {
       adminApiSecret.value = cfgRes.data.api_secret || ''
       adminSettings.value = cfgRes.data.settings || {}
+      adminSettingsLoaded.value = true
       adminGlobalDdnsEnabled.value = Boolean(
         adminSettings.value.cf_dns_enabled === true ||
         adminSettings.value.cf_dns_enabled === 'true'
@@ -344,59 +346,11 @@ const loadAdminOverlay = async () => {
         const key = buildServerKey(adminSrv.id, apiIdx)
         seenKeys.add(key)
         const live = existingByKey.get(key)
-        const merged = live
-          ? {
-              ...adminSrv,
-              ...live,
-              // Authoritative admin-managed fields override public payload
-              name: adminSrv.name ?? live.name,
-              server_group: adminSrv.server_group ?? live.server_group,
-              region: adminSrv.region || live.region || '',
-              tags: adminSrv.tags ?? live.tags,
-              note: adminSrv.note ?? live.note,
-              price: adminSrv.price ?? live.price,
-              currency: adminSrv.currency ?? live.currency,
-              billing_cycle: adminSrv.billing_cycle ?? live.billing_cycle,
-              auto_renewal: adminSrv.auto_renewal ?? live.auto_renewal,
-              expire_date: adminSrv.expire_date ?? live.expire_date,
-              traffic_limit: adminSrv.traffic_limit ?? live.traffic_limit,
-              traffic_calc_type: adminSrv.traffic_calc_type ?? live.traffic_calc_type,
-              traffic_alert_percent: adminSrv.traffic_alert_percent ?? live.traffic_alert_percent,
-              reset_day: adminSrv.reset_day ?? live.reset_day,
-              collect_interval: adminSrv.collect_interval ?? live.collect_interval,
-              report_interval: adminSrv.report_interval ?? live.report_interval,
-              wss_report_interval: adminSrv.wss_report_interval ?? live.wss_report_interval,
-              connection_mode: adminSrv.connection_mode ?? live.connection_mode,
-              ping_mode: adminSrv.ping_mode ?? live.ping_mode,
-              interface: adminSrv.interface ?? live.interface,
-              auto_update: adminSrv.auto_update ?? live.auto_update,
-              offline_notify_disabled: adminSrv.offline_notify_disabled ?? live.offline_notify_disabled,
-              is_hidden: adminSrv.is_hidden ?? 0,
-              sort_order: adminSrv.sort_order ?? idx,
-              asset_meta: adminSrv.asset_meta || null,
-              ddns: adminSrv.ddns || null,
-              custom_ct: adminSrv.custom_ct ?? live.custom_ct,
-              custom_cu: adminSrv.custom_cu ?? live.custom_cu,
-              custom_cm: adminSrv.custom_cm ?? live.custom_cm,
-              custom_bd: adminSrv.custom_bd ?? live.custom_bd,
-              node_1: adminSrv.node_1 ?? live.node_1,
-              node_2: adminSrv.node_2 ?? live.node_2,
-              node_3: adminSrv.node_3 ?? live.node_3,
-              node_4: adminSrv.node_4 ?? live.node_4,
-              rx_correction: adminSrv.rx_correction ?? live.rx_correction,
-              tx_correction: adminSrv.tx_correction ?? live.tx_correction,
-              _key: key,
-              apiIndex: apiIdx
-            }
-          : {
-              ...adminSrv,
-              _key: key,
-              apiIndex: apiIdx,
-              sort_order: adminSrv.sort_order ?? idx,
-              ddns: adminSrv.ddns || null,
-              asset_meta: adminSrv.asset_meta || null
-            }
-        mergedList.push(merged)
+        mergedList.push(mergeAdminServerFields(live, adminSrv, {
+          apiIndex: apiIdx,
+          key,
+          fallbackSortOrder: idx
+        }))
       })
 
       // Keep any servers from other apiIndex backends (multi-site setups)
@@ -481,6 +435,7 @@ watch(adminMode, (isAdmin) => {
 })
 
 watch(selectedApiIndex, () => {
+  adminSettingsLoaded.value = false
   if (adminMode.value) {
     selectedIds.value = []
     loadAdminOverlay()
@@ -795,6 +750,57 @@ const handleGoCloudflareSettings = () => {
 
 const handleServerMutated = async () => {
   await loadDashboard({ initial: false })
+}
+
+// Unified modal-first node editor entrypoint (narrow viewport / touch -> new Tab)
+const handleOpenEditServer = async (server) => {
+  if (!appState.isLoggedIn.value || !server?.id) return
+  const apiIdx = server.apiIndex ?? selectedApiIndex.value ?? 0
+
+  if (shouldOpenEditInNewTab()) {
+    const url = buildAdminEntryUrl({ editServerId: server.id, apiIndex: apiIdx })
+    openUrlInNewTab(url)
+    return
+  }
+
+  if (
+    adminMode.value &&
+    server._adminHydrated &&
+    adminSettingsLoaded.value &&
+    apiIdx === (selectedApiIndex.value || 0)
+  ) {
+    editServerTarget.value = server
+    return
+  }
+
+  if (editHydrating.value) return
+  editHydrating.value = true
+  try {
+    const { hydrateAdminServerForEdit } = await getAdminApi()
+    const hydrated = await hydrateAdminServerForEdit(server, apiIdx)
+    if (destroyed) return
+    if (hydrated.error || !hydrated.server) {
+      showAdminToast(hydrated.error || t('loadError'), 'error')
+      return
+    }
+    if (hydrated.settings) {
+      adminSettings.value = hydrated.settings
+      if (apiIdx === (selectedApiIndex.value || 0)) {
+        adminSettingsLoaded.value = true
+      }
+      adminGlobalDdnsEnabled.value = Boolean(
+        hydrated.settings.cf_dns_enabled === true ||
+        hydrated.settings.cf_dns_enabled === 'true'
+      )
+    }
+    editServerTarget.value = hydrated.server
+  } catch (err) {
+    if (!destroyed) {
+      showAdminToast(err?.message || t('loadError'), 'error')
+    }
+  } finally {
+    editHydrating.value = false
+  }
 }
 </script>
 
@@ -1249,7 +1255,6 @@ const handleServerMutated = async () => {
         :hidden-columns="hiddenColumns"
         :column-widths="columnWidths"
         :latency-window="latencyWindow"
-        :edit-open-mode="editOpenMode"
         :sort-key="sortKey"
         :sort-dir="sortDir"
         :now-tick="nowTick"
@@ -1260,13 +1265,12 @@ const handleServerMutated = async () => {
         @resize-column="({ key, width }) => setColumnWidth(key, width)"
         @reset-column-width="resetColumnWidth"
         @change-latency-window="setLatencyWindow"
-        @toggle-edit-open-mode="toggleEditOpenMode"
         @layout-meta="meta => { tableLayoutMeta = meta }"
         @toggle-ddns="handleToggleDdns"
         @edit-ddns="handleEditDdns"
         @sync-ddns="handleSyncDdns"
         @copy-cmd="srv => { copyCmdServer = srv }"
-        @edit-server="srv => { editServerTarget = srv }"
+        @edit-server="handleOpenEditServer"
         @delete-server="srv => { deleteServerTarget = srv }"
         @toggle-select="handleToggleSelect"
         @toggle-select-all="handleToggleSelectAll"
@@ -1287,6 +1291,7 @@ const handleServerMutated = async () => {
           :now-tick="nowTick"
           @select-node="handleSelectNode"
           @open-ping="handleOpenPing"
+          @edit-server="handleOpenEditServer"
         />
       </div>
     </template>
@@ -1297,6 +1302,8 @@ const handleServerMutated = async () => {
       :server="activeDetailServer"
       :sys-config="mergedSysConfig"
       :is-logged-in="appState.isLoggedIn.value"
+      :edit-loading="editHydrating"
+      @edit-node="handleOpenEditServer"
     />
 
     <!-- Homepage Quick Ping Modal (reuses subscribe=all WS, single /api/history/all) -->
@@ -1312,6 +1319,17 @@ const handleServerMutated = async () => {
       :open="showTimeoutModal"
       @close="handleTimeoutClose"
       @continue="handleTimeoutContinue"
+    />
+
+    <!-- Lazy Edit Modal (available for logged-in users in both Admin Mode & Visitor Preview; zero visitor JS) -->
+    <EditServerModal
+      v-if="appState.isLoggedIn.value && Boolean(editServerTarget)"
+      :open="Boolean(editServerTarget)"
+      :server="editServerTarget"
+      :settings="adminSettings"
+      :api-index="editServerTarget?.apiIndex || selectedApiIndex"
+      @close="editServerTarget = null"
+      @saved="handleServerMutated"
     />
 
     <!-- Lazy Admin Modals (mounted strictly when logged in & in adminMode) -->
@@ -1331,14 +1349,6 @@ const handleServerMutated = async () => {
         @close="showAddModal = false"
         @created="handleServerMutated"
       />
-      <EditServerModal
-        :open="Boolean(editServerTarget)"
-        :server="editServerTarget"
-        :settings="adminSettings"
-        :api-index="editServerTarget?.apiIndex || selectedApiIndex"
-        @close="editServerTarget = null"
-        @saved="handleServerMutated"
-      />
       <BatchEditModal
         :open="showBatchEditModal"
         :servers="selectedServersForBatch"
@@ -1353,7 +1363,7 @@ const handleServerMutated = async () => {
         :site-ua="adminSettings.ua || 'cfsm'"
         :api-index="copyCmdServer?.apiIndex || selectedApiIndex"
         @close="copyCmdServer = null"
-        @open-edit="srv => { copyCmdServer = null; editServerTarget = srv }"
+        @open-edit="srv => { copyCmdServer = null; handleOpenEditServer(srv) }"
       />
       <AutoDiscoveryModal
         :open="showAutoDiscoveryModal"

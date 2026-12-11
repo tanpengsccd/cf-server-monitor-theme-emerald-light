@@ -1,10 +1,9 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
-import { useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
-import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { formatBytesCompact, formatMb, formatMbCompact, formatSpeedCompact, getUsageTone, parseLoadAvg } from '../utils/format.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
@@ -24,10 +23,9 @@ const props = defineProps({
   nowTick: { type: Number, default: () => Date.now() }
 })
 
-const emit = defineEmits(['select-node', 'open-ping'])
+const emit = defineEmits(['select-node', 'open-ping', 'edit-server'])
 
 const { perf } = usePerformanceSettings()
-const { openEditUrl } = useClientPreferences()
 
 const online = computed(() => isServerOnline(props.server, props.nowTick))
 const cpuPct = computed(() => Math.max(0, Math.min(100, Number(props.server.cpu) || 0)))
@@ -56,10 +54,6 @@ const priceText = computed(() => canShowPrice.value ? formatServerPrice(props.se
 const expireInfo = computed(() => props.sysConfig?.show_expire !== false ? computeExpireSummary(props.server.expire_date, currentLang.value, props.nowTick) : { configured: false })
 const tags = computed(() => parseTags(props.server.tags))
 
-const editUrl = computed(() =>
-  props.isLoggedIn ? buildAdminEntryUrl({ editServerId: props.server.id, apiIndex: props.server.apiIndex || 0 }) : ''
-)
-
 const forecastToneClass = computed(() => {
   switch (forecast.value.status) {
     case 'danger':
@@ -75,7 +69,7 @@ const forecastToneClass = computed(() => {
 })
 
 const openEdit = () => {
-  if (editUrl.value) openEditUrl(editUrl.value)
+  if (props.isLoggedIn) emit('edit-server', props.server)
 }
 </script>
 

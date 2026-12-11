@@ -28,7 +28,7 @@ export default {
   sortDesc: '降序',
   offlineLast: '离线置底',
   editNode: '编辑',
-  editNodeTip: '跳转到后台并打开该节点编辑弹窗',
+  editNodeTip: '编辑该节点（桌面端页内模态窗，窄屏新标签打开）',
   editModeSameTab: '当前页跳转',
   editModeNewTab: '新标签打开',
   editModeSwitchToNewTab: '当前：当前页跳转编辑（手机默认），点击切换为新标签打开',

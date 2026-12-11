@@ -1,34 +1,48 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import ServerDetailContent from '../components/ServerDetailContent.vue'
-import { useClientPreferences } from '../composables/useClientPreferences.js'
+import { showAdminToast } from '../composables/useAdminSession.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
 import { createLiveSocket, fetchServerDetail, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl } from '../utils/config.js'
 import { t } from '../utils/i18n.js'
 import { mergeServerSample } from '../utils/sampleMerge.js'
+import { openUrlInNewTab, shouldOpenEditInNewTab } from '../utils/viewport.js'
+
+// Lazy-loaded EditServerModal (zero admin JS downloaded for unauthenticated visitors!)
+const EditServerModal = defineAsyncComponent(() => import('../components/admin/EditServerModal.vue'))
 
 const route = useRoute()
 const router = useRouter()
 const appState = inject('appState')
 const { perf } = usePerformanceSettings()
-const { openEditUrl } = useClientPreferences()
 
 const server = ref(null)
 const loading = ref(true)
 const errorMsg = ref('')
 const showTimeoutModal = ref(false)
 const userDeclinedTimeout = ref(false)
+const editServerTarget = ref(null)
+const editSettings = ref({})
+const editHydrating = ref(false)
 const embedMode = computed(() => Boolean(appState?.embedMode?.value))
 
 let socket = null
 let pendingSample = null
 let flushTimer = null
 let destroyed = false
+let adminApiModulePromise = null
+
+const getAdminApi = () => {
+  if (!adminApiModulePromise) {
+    adminApiModulePromise = import('../utils/adminApi.js')
+  }
+  return adminApiModulePromise
+}
 
 const serverId = computed(() => String(route.params.id || '').trim())
 const apiIndex = computed(() => {
@@ -50,6 +64,37 @@ const editUrl = computed(() =>
     ? buildAdminEntryUrl({ editServerId: server.value.id, apiIndex: apiIndex.value })
     : ''
 )
+
+const handleOpenEdit = async () => {
+  if (!server.value?.id || !appState.isLoggedIn.value) return
+  if (shouldOpenEditInNewTab()) {
+    openUrlInNewTab(editUrl.value)
+    return
+  }
+  if (editHydrating.value) return
+  editHydrating.value = true
+  try {
+    const { hydrateAdminServerForEdit } = await getAdminApi()
+    const hydrated = await hydrateAdminServerForEdit(server.value, apiIndex.value)
+    if (destroyed) return
+    if (hydrated.error || !hydrated.server) {
+      showAdminToast(hydrated.error || t('loadError'), 'error')
+      return
+    }
+    editSettings.value = hydrated.settings || {}
+    editServerTarget.value = hydrated.server
+  } catch (err) {
+    if (!destroyed) {
+      showAdminToast(err?.message || t('loadError'), 'error')
+    }
+  } finally {
+    editHydrating.value = false
+  }
+}
+
+const handleServerSaved = async () => {
+  await loadServer({ initial: false })
+}
 
 const closeSocket = () => {
   if (flushTimer) {
@@ -194,10 +239,12 @@ onBeforeUnmount(() => {
       <button
         v-if="editUrl"
         type="button"
-        class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
-        @click="openEditUrl(editUrl)"
+        :disabled="editHydrating"
+        :title="t('editNodeTip')"
+        class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 dark:hover:text-emerald-400"
+        @click="handleOpenEdit"
       >
-        <Icon icon="tabler:edit" width="14" height="14" />
+        <Icon :icon="editHydrating ? 'tabler:loader-2' : 'tabler:edit'" :class="editHydrating ? 'animate-spin' : ''" width="14" height="14" />
         <span>{{ t('editNode') }}</span>
       </button>
     </div>
@@ -232,6 +279,17 @@ onBeforeUnmount(() => {
       :open="showTimeoutModal"
       @close="handleTimeoutClose"
       @continue="handleTimeoutContinue"
+    />
+
+    <!-- Lazy Edit Modal (wide viewport in-place editing; zero visitor JS) -->
+    <EditServerModal
+      v-if="appState.isLoggedIn.value && Boolean(editServerTarget)"
+      :open="Boolean(editServerTarget)"
+      :server="editServerTarget"
+      :settings="editSettings"
+      :api-index="apiIndex"
+      @close="editServerTarget = null"
+      @saved="handleServerSaved"
     />
   </main>
 </template>
