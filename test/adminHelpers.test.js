@@ -20,7 +20,10 @@ import {
   buildCustomInstallCommand,
   buildUninstallCommand
 } from '../src/utils/installCommand.js'
-import { isChunkLoadError } from '../src/utils/chunkRecovery.js'
+import {
+  isChunkLoadError
+} from '../src/utils/chunkRecovery.js'
+import { computeBinarySpeedAxis, formatAgentVersion } from '../src/utils/format.js'
 import { shouldRequireVisitorTurnstile } from '../src/utils/turnstile.js'
 import {
   isNarrowViewport,
@@ -314,4 +317,26 @@ test('mergeAdminServerFields overlays authoritative private admin fields while p
   assert.equal(merged.ddns.domain, 'jp1.example.com')
   assert.equal(merged.asset_meta.provider, 'ExampleCloud')
   assert.equal(merged._adminHydrated, true)
+})
+
+test('formatAgentVersion avoids double-v prefix and computeBinarySpeedAxis produces clean 1024-step ticks', () => {
+  assert.equal(formatAgentVersion('v1.1.5'), 'v1.1.5')
+  assert.equal(formatAgentVersion('vv1.1.5'), 'v1.1.5')
+  assert.equal(formatAgentVersion('1.2.0'), 'v1.2.0')
+  assert.equal(formatAgentVersion(''), '')
+
+  // ~600 KB/s peak -> 1024 KB/s (1 MB/s) max with clean 256 KB/s interval (never 98/195/293 KB/s)
+  const axis600k = computeBinarySpeedAxis([100 * 1024, 600 * 1024])
+  assert.equal(axis600k.max, 1024 * 1024)
+  assert.equal(axis600k.interval, 256 * 1024)
+
+  // ~200 KB/s peak -> 256 KB/s max with 64 KB/s interval
+  const axis200k = computeBinarySpeedAxis([200 * 1024])
+  assert.equal(axis200k.max, 256 * 1024)
+  assert.equal(axis200k.interval, 64 * 1024)
+
+  // Zero data -> 4 KB/s max, 1 KB/s interval
+  const axisZero = computeBinarySpeedAxis([0, null])
+  assert.equal(axisZero.max, 4096)
+  assert.equal(axisZero.interval, 1024)
 })

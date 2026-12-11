@@ -51,6 +51,8 @@ const wsBadge = computed(() => {
   return { label: t('wsDisconnected'), cls: 'bg-rose-500' }
 })
 
+const isAdminLoginRoute = computed(() => route.path === '/admin' && !props.isLoggedIn)
+
 const settingsSectionLabel = computed(() => {
   const map = {
     display: t('navSettingsDisplay'),
@@ -122,9 +124,14 @@ const handleOpenAdmin = () => {
           >
             / {{ adminBreadcrumb }}
           </span>
-          <span class="hidden items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+          <span
+            v-if="!isAdminLoginRoute"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:px-2"
+            :title="wsBadge.label"
+            :aria-label="wsBadge.label"
+          >
             <span class="size-1.5 rounded-full" :class="wsBadge.cls" />
-            <span>{{ wsBadge.label }}</span>
+            <span class="hidden sm:inline">{{ wsBadge.label }}</span>
           </span>
         </button>
       </div>
@@ -194,9 +201,19 @@ const handleOpenAdmin = () => {
           <Icon :icon="themeIcon" width="17" height="17" />
         </button>
 
-        <!-- In-SPA Admin Login / Console Entry (shown when not logged in) -->
+        <!-- In-SPA Admin Login / Back to Monitor Toggle (shown when not logged in) -->
         <button
-          v-if="!isLoggedIn"
+          v-if="!isLoggedIn && isAdminLoginRoute"
+          type="button"
+          class="inline-flex h-8 items-center gap-1 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          :title="t('backHome')"
+          @click="handleLogoClick"
+        >
+          <Icon icon="tabler:arrow-left" width="14" height="14" />
+          <span class="hidden sm:inline">{{ t('backHome') }}</span>
+        </button>
+        <button
+          v-else-if="!isLoggedIn"
           type="button"
           class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('adminPanel')"

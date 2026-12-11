@@ -1,6 +1,6 @@
 <script setup>
 import { registerMap } from 'echarts/core'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import VChart from 'vue-echarts'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useTheme } from '../composables/useTheme.js'
@@ -70,10 +70,33 @@ const emit = defineEmits(['select-region'])
 const { isDark } = useTheme()
 const { perf } = usePerformanceSettings()
 const mapReady = ref(cachedMapReady)
+const mapContainerRef = ref(null)
+const mapWidth = ref(900)
+const mapHeight = ref(280)
+let mapResizeObserver = null
 
 onMounted(async () => {
+  if (mapContainerRef.value && typeof ResizeObserver !== 'undefined') {
+    const updateSize = () => {
+      const rect = mapContainerRef.value?.getBoundingClientRect?.()
+      if (rect && rect.width > 0 && rect.height > 0) {
+        mapWidth.value = Math.round(rect.width)
+        mapHeight.value = Math.round(rect.height)
+      }
+    }
+    updateSize()
+    mapResizeObserver = new ResizeObserver(updateSize)
+    mapResizeObserver.observe(mapContainerRef.value)
+  }
   if (!mapReady.value) {
     mapReady.value = await ensureWorldMapRegistered()
+  }
+})
+
+onBeforeUnmount(() => {
+  if (mapResizeObserver) {
+    mapResizeObserver.disconnect()
+    mapResizeObserver = null
   }
 })
 
@@ -168,6 +191,16 @@ const option = computed(() => {
     }
   }
 
+  // Directional label offsets for dense East/Southeast Asia clusters so JP/KR/HK/TW/VN/SG do not collide
+  const labelPositions = {
+    KR: 'top',
+    JP: 'right',
+    TW: 'right',
+    HK: 'bottom',
+    VN: 'left',
+    SG: 'bottom'
+  }
+
   const scatterData = regionPoints.value.map((p) => {
     const isSelected = selected === p.code
     return {
@@ -177,6 +210,7 @@ const option = computed(() => {
       offline: p.offline,
       total: p.total,
       value: [p.coord[0], p.coord[1], p.total],
+      label: labelPositions[p.code] ? { position: labelPositions[p.code] } : undefined,
       itemStyle: {
         color: p.online > 0 ? '#10b981' : '#f43f5e',
         borderColor: isSelected ? '#ffffff' : (dark ? '#0f172a' : '#ffffff'),
@@ -187,6 +221,23 @@ const option = computed(() => {
     }
   })
 
+  // Fit full world boundingCoords inside narrow mobile viewports without clipping US or East Asia.
+  // Wide aspect containers (>= 2.1:1) can gently zoom in; narrower containers must fit strictly by width.
+  const isCompactMap = mapWidth.value < 600
+  const aspect = mapWidth.value / Math.max(1, mapHeight.value)
+  const geoLayout = isCompactMap || aspect < 2.1
+    ? {
+        layoutCenter: ['50%', '52%'],
+        layoutSize: isCompactMap ? '96%' : '98%',
+        zoom: 1
+      }
+    : {
+        top: 6,
+        bottom: 6,
+        left: 'center',
+        zoom: 1.08
+      }
+
   // Primary path: Real 239-country outline GeoJSON map (filled container framing, zero scroll hijack, zero label collision)
   if (mapReady.value) {
     return {
@@ -196,10 +247,7 @@ const option = computed(() => {
         map: MAP_NAME,
         roam: false,
         aspectScale: 0.78,
-        top: 6,
-        bottom: 6,
-        left: 'center',
-        zoom: 1.15,
+        ...geoLayout,
         boundingCoords: [[-165, -52], [178, 76]],
         itemStyle: {
           areaColor: landFill,
@@ -221,15 +269,17 @@ const option = computed(() => {
           type: 'scatter',
           coordinateSystem: 'geo',
           zlevel: 2,
-          symbolSize: val => Math.min(18, 8 + val[2] * 2),
+          symbolSize: val => isCompactMap
+            ? Math.min(13, 6 + val[2] * 1.3)
+            : Math.min(18, 8 + val[2] * 2),
           labelLayout: { hideOverlap: true },
           label: {
             show: true,
             position: 'right',
-            distance: 4,
+            distance: isCompactMap ? 2 : 4,
             formatter: params => `${params.data.code}`,
             color: labelColor,
-            fontSize: 10,
+            fontSize: isCompactMap ? 9 : 10,
             fontWeight: 600
           },
           emphasis: {
@@ -307,7 +357,7 @@ const handleChartClick = (params) => {
 
     <div class="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1fr_240px]">
       <!-- 2D World Map Canvas with Real Country Outlines -->
-      <div class="h-60 w-full sm:h-72">
+      <div ref="mapContainerRef" class="h-48 w-full sm:h-72">
         <VChart
           :option="option"
           autoresize

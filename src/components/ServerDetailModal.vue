@@ -67,7 +67,7 @@ const openFullDetailPage = () => {
         type="button"
         :disabled="editLoading"
         :title="t('editNodeTip')"
-        class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 dark:hover:text-emerald-400"
+        class="inline-flex min-h-8 items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 dark:hover:text-emerald-400"
         @click="handleEditClick"
       >
         <Icon :icon="editLoading ? 'tabler:loader-2' : 'tabler:edit'" :class="editLoading ? 'animate-spin' : ''" width="14" height="14" />
@@ -75,7 +75,9 @@ const openFullDetailPage = () => {
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        :title="t('openFullPage')"
+        :aria-label="t('openFullPage')"
+        class="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md border border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
         @click="openFullDetailPage"
       >
         <Icon icon="tabler:external-link" width="14" height="14" />

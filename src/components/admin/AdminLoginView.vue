@@ -171,7 +171,7 @@ const handlePasskeyLogin = async () => {
           <Icon icon="tabler:shield-lock" width="26" height="26" />
         </div>
         <h1 class="text-lg font-bold tracking-tight text-foreground">{{ siteTitle }} · {{ t('adminLoginTitle') }}</h1>
-        <p class="mt-1 text-xs text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
+        <p class="mt-1 text-balance text-xs leading-relaxed text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
       </div>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
@@ -213,6 +213,8 @@ const handlePasskeyLogin = async () => {
             >
             <button
               type="button"
+              :title="showPassword ? t('hidePassword') : t('showPassword')"
+              :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
               class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               @click="showPassword = !showPassword"
             >

@@ -30,8 +30,8 @@ const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
 <template>
   <section class="space-y-3">
     <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 tabular-nums">
-      <!-- Online / Total -->
-      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
+      <!-- Online / Total (Hero full-width on narrow mobile so remaining 4 KPI cards form a clean 2x2 grid) -->
+      <div class="emerald-surface col-span-2 flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3 sm:col-span-1">
         <div class="flex items-center justify-between text-xs text-muted-foreground">
           <span>{{ t('onlineNodes') }}</span>
           <Icon icon="tabler:server-2" width="16" height="16" class="text-emerald-500/70" />
@@ -90,7 +90,7 @@ const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
       </div>
 
       <!-- Live Download -->
-      <div class="emerald-surface col-span-2 flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3 sm:col-span-1">
+      <div class="emerald-surface flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3">
         <div class="flex items-center justify-between text-xs text-muted-foreground">
           <span>{{ t('realtimeDown') }}</span>
           <Icon icon="tabler:chevrons-down" width="16" height="16" class="text-sky-500/70" />

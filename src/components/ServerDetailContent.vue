@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { fetchHistoryAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
 import { DEFAULT_HISTORY_HOURS } from '../utils/constants.js'
-import { formatBytes, formatMb, formatSpeed, getUsageTone, hasValidDiskIo, parseGpuInfo, parseLoadAvg } from '../utils/format.js'
+import { formatAgentVersion, formatBytes, formatMb, formatSpeed, getUsageTone, hasValidDiskIo, parseGpuInfo, parseLoadAvg } from '../utils/format.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { extractActiveProbes, getLatencyToneClass } from '../utils/latencyTriState.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
@@ -116,6 +116,7 @@ const priceText = computed(() => canShowPrice.value ? formatServerPrice(props.se
 const expireInfo = computed(() => props.sysConfig?.show_expire !== false ? computeExpireSummary(props.server.expire_date, currentLang.value) : { configured: false })
 const tags = computed(() => parseTags(props.server.tags))
 const ipInfo = computed(() => getServerIpInfo(props.server))
+const agentVersionLabel = computed(() => formatAgentVersion(props.server?.agent_version))
 const adminLoginUrl = computed(() => buildAdminEntryUrl({ apiIndex: props.server.apiIndex || 0 }))
 
 const copiedIp = ref('')
@@ -261,20 +262,25 @@ const handleCopyIp = async (ip) => {
             <Icon icon="tabler:cpu" width="15" height="15" class="text-emerald-500" />
             <span>{{ t('specHardware') }}</span>
           </div>
-          <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-            <span class="text-muted-foreground">OS / Arch</span>
-            <span class="flex items-center gap-1.5 truncate font-medium">
-              <img :src="osUrl" :alt="getOSDisplayName(server.os)" class="size-3.5 shrink-0">
-              {{ server.os || '--' }} {{ server.arch ? `(${server.arch})` : '' }}
+          <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+            <span class="shrink-0 whitespace-nowrap text-muted-foreground">{{ t('specOsArch') }}</span>
+            <span
+              class="flex min-w-0 items-center gap-1.5 font-medium"
+              :title="`${server.os || '--'}${server.arch ? ` (${server.arch})` : ''}`"
+            >
+              <img :src="osUrl" :alt="getOSDisplayName(server.os)" class="size-4 shrink-0 dark:rounded-full dark:bg-white/12 dark:p-[1px]">
+              <span class="min-w-0 break-words sm:truncate">
+                {{ server.os || '--' }} {{ server.arch ? `(${server.arch})` : '' }}
+              </span>
             </span>
 
-            <span class="text-muted-foreground">CPU</span>
-            <span class="truncate font-medium">{{ server.cpu_info || '--' }}</span>
+            <span class="shrink-0 whitespace-nowrap text-muted-foreground">CPU</span>
+            <span class="min-w-0 break-words font-medium sm:truncate" :title="server.cpu_info || '--'">{{ server.cpu_info || '--' }}</span>
 
-            <span class="text-muted-foreground">Kernel</span>
-            <span class="truncate font-medium">{{ server.kernel_version || '--' }}</span>
+            <span class="shrink-0 whitespace-nowrap text-muted-foreground">{{ t('specKernel') }}</span>
+            <span class="min-w-0 break-words font-medium sm:truncate" :title="server.kernel_version || '--'">{{ server.kernel_version || '--' }}</span>
 
-            <span class="text-muted-foreground">Region / IP</span>
+            <span class="shrink-0 whitespace-nowrap text-muted-foreground">{{ t('specRegionIp') }}</span>
             <span class="flex flex-wrap items-center gap-1.5 font-medium">
               <img v-if="flagUrl" :src="flagUrl" :alt="server.region" class="size-3.5 rounded-[2px]">
               <span>{{ getRegionDisplayName(server.region, currentLang) || '--' }}</span>
@@ -318,7 +324,7 @@ const handleCopyIp = async (ip) => {
             </template>
 
             <template v-if="tags.length > 0">
-              <span class="text-muted-foreground">Tags</span>
+              <span class="shrink-0 whitespace-nowrap text-muted-foreground">{{ t('specTags') }}</span>
               <span class="flex flex-wrap gap-1">
                 <span v-for="tag in tags" :key="tag" class="rounded bg-muted px-1.5 py-0.5 text-[10px]">{{ tag }}</span>
               </span>
@@ -377,8 +383,8 @@ const handleCopyIp = async (ip) => {
           </div>
 
           <div class="border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
-            Last Report: {{ formatDateTime(server.last_updated) }}
-            <span v-if="server.agent_version"> · Agent v{{ server.agent_version }}</span>
+            {{ t('specLastReport') }}: {{ formatDateTime(server.last_updated) }}
+            <span v-if="agentVersionLabel"> · Agent {{ agentVersionLabel }}</span>
           </div>
         </div>
       </div>
@@ -392,10 +398,14 @@ const handleCopyIp = async (ip) => {
           v-for="item in RANGE_OPTIONS"
           :key="item.hours"
           type="button"
-          class="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+          :title="item.hours > 24 && !isLoggedIn ? t('guestLongHistoryTip') : undefined"
+          :aria-label="item.hours > 24 && !isLoggedIn ? `${t(item.labelKey)} - ${t('guestLongHistoryTip')}` : t(item.labelKey)"
+          class="cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
           :class="selectedHours === item.hours
             ? 'bg-emerald-500 text-white shadow-xs'
-            : 'text-muted-foreground hover:bg-background/70 hover:text-foreground'"
+            : item.hours > 24 && !isLoggedIn
+              ? 'text-muted-foreground/75 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-300'
+              : 'text-muted-foreground hover:bg-background/70 hover:text-foreground'"
           @click="selectRange(item.hours)"
         >
           {{ t(item.labelKey) }}

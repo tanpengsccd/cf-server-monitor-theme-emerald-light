@@ -1,4 +1,5 @@
 import {
+  formatAgentVersion,
   formatBytes,
   formatBytesCompact,
   formatMb,
@@ -319,7 +320,7 @@ export function buildDetailMetricChips(server, {
           server?.os ? `OS: ${server.os}` : '',
           server?.arch ? `Arch: ${server.arch}` : '',
           server?.kernel_version ? `Kernel: ${server.kernel_version}` : '',
-          server?.agent_version ? `Agent: v${server.agent_version}` : ''
+          server?.agent_version ? `Agent: ${formatAgentVersion(server.agent_version)}` : ''
         ].filter(Boolean).join('\n')
       }
     })

@@ -5,11 +5,7 @@ export const BASE_ANCHOR_COLUMNS = Object.freeze(['os', 'name'])
 
 export const DEFAULT_PINNED_COLUMNS = Object.freeze([
   'os',
-  'name',
-  'cpu',
-  'memory',
-  'disk',
-  'traffic'
+  'name'
 ])
 
 /**
@@ -61,8 +57,8 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'cpu',
     group: 'compact',
     labelKey: 'colCpu',
-    widthPx: 80,
-    multiWidthPx: 100,
+    widthPx: 84,
+    multiWidthPx: 118,
     sortable: true,
     sortKey: 'cpu',
     pinnable: true,
@@ -74,8 +70,8 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'memory',
     group: 'compact',
     labelKey: 'colMemory',
-    widthPx: 84,
-    multiWidthPx: 122,
+    widthPx: 88,
+    multiWidthPx: 148,
     sortable: true,
     sortKey: 'memory',
     pinnable: true,
@@ -138,6 +134,38 @@ export const TABLE_COLUMNS = Object.freeze([
     requiresLatencyConfig: true,
     purposeZh: '该运营商独立探测延迟趋势小图与所选时间段（实时 / 30m / 1h / 2h）统计均值；仅超时标红，点击弹出三网延迟/丢包详情图。',
     purposeEn: 'Per-carrier latency sparkline and timeframe average (Now / 30m / 1h / 2h); red for timeout only, click to open latency modal.'
+  })),
+
+  // 4th carrier (BGP/Broadnet) grouped directly adjacent to CT/CU/CM in Detail mode for side-by-side latency comparison
+  {
+    key: `probe_${PROBE_DEFS[3].key}`,
+    probeKey: PROBE_DEFS[3].key,
+    probeDef: PROBE_DEFS[3],
+    group: 'extended',
+    labelKey: null,
+    widthPx: 102,
+    pinnable: true,
+    hideable: true,
+    purposeZh: '该节点到对应线路（BGP）的实时往返延迟 (RTT) 与丢包率；未配置留空，仅超时标红显示“超时”。',
+    purposeEn: 'Measured RTT latency and packet loss to BGP; blank if disabled, red for Timeout only.'
+  },
+
+  // Optional custom probe nodes 1..4 grouped alongside the 4 carrier latency columns
+  ...PROBE_DEFS.slice(4).map(def => ({
+    key: `probe_${def.key}`,
+    probeKey: def.key,
+    probeDef: def,
+    group: 'extended',
+    labelKey: null,
+    widthPx: 102,
+    pinnable: true,
+    hideable: true,
+    optionalCheck: servers => servers.some(
+      s => normalizeProbeValue(s?.[def.pingField]).state !== 'disabled'
+        || normalizeProbeValue(s?.[def.lossField]).state !== 'disabled'
+    ),
+    purposeZh: '该节点到自定义探测目标的实时延迟与丢包率；未配置时该格纯留白占位。',
+    purposeEn: 'Latency & packet loss to this custom probe target; blank when unconfigured.'
   })),
 
   // ==================== EXTENDED DETAIL COLUMNS ====================
@@ -317,38 +345,6 @@ export const TABLE_COLUMNS = Object.freeze([
     purposeEn: 'Instance pricing, billing cycle, and remaining days until expiration.'
   },
 
-  // 4th carrier (BGP) remains in Detail mode (CT/CU/CM are already dedicated compact columns)
-  {
-    key: `probe_${PROBE_DEFS[3].key}`,
-    probeKey: PROBE_DEFS[3].key,
-    probeDef: PROBE_DEFS[3],
-    group: 'extended',
-    labelKey: null,
-    widthPx: 102,
-    pinnable: true,
-    hideable: true,
-    purposeZh: '该节点到对应线路（BGP）的实时往返延迟 (RTT) 与丢包率；未配置留空，仅超时标红显示“超时”。',
-    purposeEn: 'Measured RTT latency and packet loss to BGP; blank if disabled, red for Timeout only.'
-  },
-
-  // Optional custom probe nodes 1..4 (each column appears only if >=1 node reports it)
-  ...PROBE_DEFS.slice(4).map(def => ({
-    key: `probe_${def.key}`,
-    probeKey: def.key,
-    probeDef: def,
-    group: 'extended',
-    labelKey: null,
-    widthPx: 102,
-    pinnable: true,
-    hideable: true,
-    optionalCheck: servers => servers.some(
-      s => normalizeProbeValue(s?.[def.pingField]).state !== 'disabled'
-        || normalizeProbeValue(s?.[def.lossField]).state !== 'disabled'
-    ),
-    purposeZh: '该节点到自定义探测目标的实时延迟与丢包率；未配置时该格纯留白占位。',
-    purposeEn: 'Latency & packet loss to this custom probe target; blank when unconfigured.'
-  })),
-
   {
     key: 'tags',
     group: 'extended',
@@ -381,8 +377,8 @@ export const TABLE_COLUMNS = Object.freeze([
     hideable: false,
     stickyRight: true,
     requiresLogin: true,
-    purposeZh: '已登录管理员快捷编辑节点（固定在右侧）；表头按钮可切换当前页跳转 / 新标签页打开。',
-    purposeEn: 'Logged-in edit shortcut (pinned right); header toggle switches between same-tab and new-tab opening.'
+    purposeZh: '已登录管理员快捷编辑节点（固定在右侧；桌面端页内弹窗，窄屏新标签打开）。',
+    purposeEn: 'Logged-in edit shortcut (pinned right; opens modal on desktop, new tab on narrow screens).'
   }
 ])
 
@@ -489,11 +485,22 @@ export function resolveTableLayout({
   }
 
   const customWidths = columnWidths && typeof columnWidths === 'object' ? columnWidths : {}
+  const hasAnyRealIp = Array.isArray(allServers) && allServers.some(s =>
+    Boolean(
+      s?.ip_v4_address ||
+      s?.ip_v6_address ||
+      (typeof s?.ip_v4 === 'string' && s.ip_v4.includes('.')) ||
+      (typeof s?.ip_v6 === 'string' && s.ip_v6.includes(':'))
+    )
+  )
   const resolvedWidth = (col) => {
     if (col.key === 'actions' && adminMode) return 104
     if (isColumnResizable(col) && Object.prototype.hasOwnProperty.call(customWidths, col.key)) {
       const clamped = clampColumnWidth(col, customWidths[col.key])
       if (clamped !== null) return clamped
+    }
+    if (col.key === 'ipStack' && !hasAnyRealIp && !isLoggedIn) {
+      return 84
     }
     return isMulti && col.multiWidthPx ? col.multiWidthPx : col.widthPx
   }

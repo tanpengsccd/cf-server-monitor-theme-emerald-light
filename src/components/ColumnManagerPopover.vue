@@ -9,6 +9,7 @@ const props = defineProps({
   pinnedColumns: { type: Array, default: () => [] },
   hiddenColumns: { type: Array, default: () => [] },
   narrowGuardActive: { type: Boolean, default: false },
+  isLoggedIn: { type: Boolean, default: false },
   sysConfig: { type: Object, default: () => ({}) }
 })
 
@@ -16,6 +17,20 @@ const emit = defineEmits(['toggle-pin', 'toggle-hide', 'reset'])
 
 const open = ref(false)
 const rootRef = ref(null)
+const dropUp = ref(false)
+const listMaxHeightPx = ref(280)
+
+const toggleOpen = () => {
+  if (!open.value && rootRef.value && typeof window !== 'undefined') {
+    const rect = rootRef.value.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom - 16
+    const spaceAbove = rect.top - 16
+    dropUp.value = spaceBelow < 320 && spaceAbove > spaceBelow
+    const available = Math.max(160, (dropUp.value ? spaceAbove : spaceBelow) - 145)
+    listMaxHeightPx.value = Math.min(300, Math.round(available))
+  }
+  open.value = !open.value
+}
 
 const pinnedSet = computed(() => new Set(props.pinnedColumns))
 const hiddenSet = computed(() => new Set(props.hiddenColumns))
@@ -40,18 +55,22 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-emerald-500/40 hover:text-foreground"
       :class="open && 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'"
       :title="t('colManagerTitle')"
-      @click.stop="open = !open"
+      @click.stop="toggleOpen"
     >
       <Icon icon="tabler:columns-3" width="15" height="15" />
       <span>{{ t('colManager') }}</span>
-      <span class="rounded bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+      <span
+        v-if="pinnedCount > 0"
+        class="rounded bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums"
+      >
         {{ pinnedCount }}
       </span>
     </button>
 
     <div
       v-if="open"
-      class="absolute left-0 top-10 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
+      class="absolute left-0 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
+      :class="dropUp ? 'bottom-10' : 'top-10'"
     >
       <div class="mb-2 flex items-center justify-between border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">
@@ -68,7 +87,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       </div>
 
       <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
-        {{ t('colManagerDesc') }}
+        {{ isLoggedIn ? t('colManagerDesc') : t('colManagerDescGuest') }}
       </p>
 
       <div
@@ -79,7 +98,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         <span>{{ t('colNarrowGuardTip') }}</span>
       </div>
 
-      <div class="max-h-72 space-y-1 overflow-y-auto pr-1">
+      <div class="space-y-1 overflow-y-auto pr-1" :style="{ maxHeight: `${listMaxHeightPx}px` }">
         <div
           v-for="col in availableColumns"
           :key="col.key"

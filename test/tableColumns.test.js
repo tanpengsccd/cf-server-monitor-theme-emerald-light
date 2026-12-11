@@ -103,18 +103,40 @@ test('Detail single-line vs multi-line absorbs singleOnly columns and detects op
 })
 
 test('Custom pinning orders pinned columns on left with exact stickyLeft offsets and 65% narrow guard', () => {
-  // Wide viewport: all default pinned columns + custom 'gpu' stay frozen on left
+  // Default pinning on 1328px desktop container (1440px viewport) MUST NOT trigger narrow guard!
+  const desktopDefault = resolveTableLayout({
+    detailMode: true,
+    rowDensity: 'multi',
+    allServers: SERVERS_WITH_OPT,
+    sysConfig: { show_tf: true, show_three_net_details: true },
+    pinnedKeys: DEFAULT_PINNED_COLUMNS,
+    containerWidth: 1328
+  })
+  assert.equal(desktopDefault.narrowGuardActive, false)
+  assert.deepEqual(desktopDefault.columns.filter(c => c.isSticky).map(c => c.key), ['os', 'name'])
+
+  // 4th carrier (probe_bd) is grouped directly adjacent to latency_cm for side-by-side comparison
+  const dKeys = desktopDefault.columns.map(c => c.key)
+  assert.equal(dKeys.indexOf('probe_bd'), dKeys.indexOf('latency_cm') + 1)
+
+  // Guest mode without real IPs narrows ipStack column from 168px to 84px
+  assert.equal(desktopDefault.columns.find(c => c.key === 'ipStack').effectiveWidthPx, 84)
+  assert.equal(desktopDefault.columns.find(c => c.key === 'cpu').effectiveWidthPx, 118)
+  assert.equal(desktopDefault.columns.find(c => c.key === 'memory').effectiveWidthPx, 148)
+
+  // Wide viewport: explicit custom pinned columns + 'gpu' stay frozen on left
+  const heavyPins = ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'gpu']
   const wide = resolveTableLayout({
     detailMode: true,
     rowDensity: 'single',
     allServers: SERVERS_WITH_OPT,
     sysConfig: { show_tf: true, show_three_net_details: true },
-    pinnedKeys: [...DEFAULT_PINNED_COLUMNS, 'gpu'],
+    pinnedKeys: heavyPins,
     containerWidth: 1600
   })
   assert.equal(wide.narrowGuardActive, false)
   const stickyCols = wide.columns.filter(c => c.isSticky)
-  assert.deepEqual(stickyCols.map(c => c.key), ['os', 'name', 'cpu', 'memory', 'disk', 'traffic', 'gpu'])
+  assert.deepEqual(stickyCols.map(c => c.key), heavyPins)
   // Check exact cumulative offsets
   let expectedLeft = 0
   for (const col of stickyCols) {
@@ -123,13 +145,13 @@ test('Custom pinning orders pinned columns on left with exact stickyLeft offsets
   }
   assert.equal(stickyCols[stickyCols.length - 1].isLastSticky, true)
 
-  // Narrow viewport (1000px): default pinned (~766px > 650px = 65%) triggers narrow guard -> freezes only anchors!
+  // Narrow viewport (1000px): heavy pinned columns (> 650px = 65%) trigger narrow guard -> freezes only anchors!
   const narrow = resolveTableLayout({
     detailMode: true,
     rowDensity: 'single',
     allServers: SERVERS_WITH_OPT,
     sysConfig: { show_tf: true, show_three_net_details: true },
-    pinnedKeys: DEFAULT_PINNED_COLUMNS,
+    pinnedKeys: ['os', 'name', 'cpu', 'memory', 'disk', 'traffic'],
     containerWidth: 1000
   })
   assert.equal(narrow.narrowGuardActive, true)
@@ -158,6 +180,7 @@ test('Custom columnWidths clamp to bounds, update stickyLeft offsets, and respec
     isLoggedIn: true,
     allServers: SERVERS_WITH_OPT,
     sysConfig: { show_tf: true, show_three_net_details: true },
+    pinnedKeys: ['os', 'name', 'cpu', 'memory'],
     columnWidths: {
       os: 300,     // non-resizable: must remain 44px!
       name: 260,   // resized wider

@@ -99,3 +99,42 @@ export function getUsageTone(percent) {
   if (p >= 75) return 'warning'
   return 'ok'
 }
+
+/**
+ * Normalizes agent version strings to a single leading `v` (avoids `vv1.1.5`).
+ */
+export function formatAgentVersion(raw) {
+  const clean = String(raw ?? '').trim().replace(/^v+/i, '')
+  return clean ? `v${clean}` : ''
+}
+
+/**
+ * Picks a clean binary (power-of-1024) Y-axis maximum & 4-step interval for
+ * network/disk byte-rate charts so ticks land on round values (e.g. 128 KB/s,
+ * 256 KB/s, 512 KB/s) instead of awkward decimal fractions (98/195/293 KB/s).
+ */
+export function computeBinarySpeedAxis(values) {
+  let peak = 0
+  for (const v of values || []) {
+    const n = Number(v)
+    if (Number.isFinite(n) && n > peak) peak = n
+  }
+  if (peak <= 0) {
+    return { max: 4096, interval: 1024 }
+  }
+  let unit = 1
+  while (peak / unit >= 1024 && unit < 1024 ** 4) {
+    unit *= 1024
+  }
+  const scaled = peak / unit
+  const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
+  let nice = 1024
+  for (const s of steps) {
+    if (s >= scaled * 1.1) {
+      nice = s
+      break
+    }
+  }
+  const max = nice * unit
+  return { max, interval: max / 4 }
+}

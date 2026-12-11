@@ -52,16 +52,20 @@ const pingOption = computed(() => ({
     }
   },
   legend: {
-    bottom: 0,
+    bottom: 2,
+    type: 'scroll',
+    itemWidth: 12,
+    itemHeight: 8,
+    itemGap: 12,
     textStyle: { color: themeColors.value.muted, fontSize: 11 },
     data: probeSeries.value.map(s => s.label)
   },
-  grid: { top: 18, right: 16, bottom: 34, left: 48 },
+  grid: { top: 16, right: 16, bottom: 50, left: 48 },
   xAxis: {
     type: 'category',
     data: timestamps.value,
     axisLine: { lineStyle: { color: themeColors.value.split } },
-    axisLabel: { color: themeColors.value.muted, fontSize: 10 },
+    axisLabel: { color: themeColors.value.muted, fontSize: 10, margin: 8 },
     axisTick: { show: false }
   },
   yAxis: {
@@ -104,16 +108,20 @@ const lossOption = computed(() => ({
     }
   },
   legend: {
-    bottom: 0,
+    bottom: 2,
+    type: 'scroll',
+    itemWidth: 12,
+    itemHeight: 8,
+    itemGap: 12,
     textStyle: { color: themeColors.value.muted, fontSize: 11 },
     data: probeSeries.value.map(s => s.label)
   },
-  grid: { top: 18, right: 16, bottom: 34, left: 44 },
+  grid: { top: 16, right: 16, bottom: 50, left: 44 },
   xAxis: {
     type: 'category',
     data: timestamps.value,
     axisLine: { lineStyle: { color: themeColors.value.split } },
-    axisLabel: { color: themeColors.value.muted, fontSize: 10 },
+    axisLabel: { color: themeColors.value.muted, fontSize: 10, margin: 8 },
     axisTick: { show: false }
   },
   yAxis: {

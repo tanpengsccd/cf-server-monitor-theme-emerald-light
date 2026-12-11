@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { onBeforeUnmount, watch } from 'vue'
+import { t } from '../../utils/i18n.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -66,7 +67,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label="Close"
+              :aria-label="t('close')"
+              :title="t('close')"
               @click="close"
             >
               <Icon icon="tabler:x" width="18" height="18" />

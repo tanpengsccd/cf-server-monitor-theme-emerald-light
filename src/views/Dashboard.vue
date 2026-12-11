@@ -1122,6 +1122,7 @@ const handleOpenEditServer = async (server) => {
                   :pinned-columns="pinnedColumns"
                   :hidden-columns="hiddenColumns"
                   :narrow-guard-active="tableLayoutMeta.narrowGuardActive"
+                  :is-logged-in="appState.isLoggedIn.value"
                   :sys-config="mergedSysConfig"
                   @toggle-pin="toggleColumnPin"
                   @toggle-hide="toggleColumnVisibility"
@@ -1169,11 +1170,11 @@ const handleOpenEditServer = async (server) => {
           </div>
         </div>
 
-        <!-- Row 2: Left-Aligned Search + Group Tabs + Optional Inline Detail Tip -->
+        <!-- Row 2: Left-Aligned Search + Group Tabs -->
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex max-w-full flex-wrap items-center gap-2">
+          <div class="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">
             <!-- Left-Aligned Search -->
-            <div data-toolbar-search="true" class="relative shrink-0">
+            <div data-toolbar-search="true" class="relative w-full shrink-0 sm:w-auto">
               <Icon
                 icon="tabler:search"
                 width="14"
@@ -1184,7 +1185,7 @@ const handleOpenEditServer = async (server) => {
                 v-model="searchQuery"
                 type="text"
                 :placeholder="t('searchPlaceholder')"
-                class="h-8 w-56 rounded-lg border border-border/70 bg-card pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500/60 focus:outline-none sm:w-64"
+                class="h-8 w-full rounded-lg border border-border/70 bg-card pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-emerald-500/60 focus:outline-none sm:w-64"
               >
             </div>
 
@@ -1218,15 +1219,6 @@ const handleOpenEditServer = async (server) => {
               <Icon icon="tabler:x" width="13" height="13" />
             </button>
           </div>
-
-          <!-- Inline Detail Mode Hint (Desktop Right, Zero Vertical Jump) -->
-          <span
-            v-if="effectiveViewMode === 'list' && detailMode"
-            class="hidden items-center gap-1 text-[11px] text-muted-foreground xl:inline-flex"
-          >
-            <Icon icon="tabler:pin" width="12" height="12" class="text-emerald-500" />
-            <span>{{ t('colManagerDesc') }}</span>
-          </span>
         </div>
       </div>
 

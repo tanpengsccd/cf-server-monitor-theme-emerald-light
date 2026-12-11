@@ -6,6 +6,7 @@ import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { LATENCY_TIMEFRAMES } from '../utils/constants.js'
 import {
+  formatAgentVersion,
   formatBytes,
   formatBytesCompact,
   formatMb,
@@ -535,11 +536,13 @@ const handleHeaderSort = (col) => {
                 v-if="detailMode && col.pinnable"
                 type="button"
                 class="inline-flex size-4 shrink-0 items-center justify-center rounded transition-colors"
-                :class="col.isPinnedPref
+                :class="col.isSticky
                   ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
-                  : 'text-muted-foreground/45 hover:bg-muted hover:text-foreground'"
-                :title="t('colPinTip')"
-                :aria-label="`${t('colPinTip')} ${getColumnLabel(col, sysConfig, t)}`"
+                  : col.isPinnedPref
+                    ? 'text-amber-500/80 hover:bg-amber-500/15 dark:text-amber-400/80'
+                    : 'text-muted-foreground/45 hover:bg-muted hover:text-foreground'"
+                :title="col.isPinnedPref && !col.isSticky ? t('colPinPausedTip') : t('colPinTip')"
+                :aria-label="`${col.isPinnedPref && !col.isSticky ? t('colPinPausedTip') : t('colPinTip')} ${getColumnLabel(col, sysConfig, t)}`"
                 @click.stop="emit('toggle-pin', col.key)"
               >
                 <Icon :icon="col.isPinnedPref ? 'tabler:pin-filled' : 'tabler:pin'" width="11" height="11" />
@@ -551,11 +554,13 @@ const handleHeaderSort = (col) => {
               v-else-if="detailMode && col.pinnable"
               type="button"
               class="inline-flex size-5 shrink-0 items-center justify-center rounded transition-colors"
-              :class="col.isPinnedPref
+              :class="col.isSticky
                 ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
-                : 'text-muted-foreground/45 hover:bg-muted hover:text-foreground'"
-              :title="t('colPinTip')"
-              :aria-label="`${t('colPinTip')} ${getColumnLabel(col, sysConfig, t)}`"
+                : col.isPinnedPref
+                  ? 'text-amber-500/80 hover:bg-amber-500/15 dark:text-amber-400/80'
+                  : 'text-muted-foreground/45 hover:bg-muted hover:text-foreground'"
+              :title="col.isPinnedPref && !col.isSticky ? t('colPinPausedTip') : t('colPinTip')"
+              :aria-label="`${col.isPinnedPref && !col.isSticky ? t('colPinPausedTip') : t('colPinTip')} ${getColumnLabel(col, sysConfig, t)}`"
               @click.stop="emit('toggle-pin', col.key)"
             >
               <Icon :icon="col.isPinnedPref ? 'tabler:pin-filled' : 'tabler:pin'" width="12" height="12" />
@@ -642,7 +647,7 @@ const handleHeaderSort = (col) => {
 
             <!-- 1. OS -->
             <template v-else-if="col.key === 'os'">
-              <img :src="vm.osUrl" :alt="vm.osName" class="size-4 shrink-0" loading="lazy">
+              <img :src="vm.osUrl" :alt="vm.osName" class="size-4 shrink-0 dark:rounded-full dark:bg-white/12 dark:p-[1px]" loading="lazy">
             </template>
 
             <!-- 2. NODE NAME (+ Hover Full Name/Region/Real IP, Line 2 Group/Region in Multi-line Detail) -->
@@ -702,7 +707,8 @@ const handleHeaderSort = (col) => {
 
             <!-- 4. CPU (+ Line 2 Load 1/5/15 in Multi-line Detail) -->
             <template v-else-if="col.key === 'cpu'">
-              <HoverTooltip placement="top" class="w-full">
+              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.cpuPct.toFixed(0) }}%</span>
@@ -727,7 +733,8 @@ const handleHeaderSort = (col) => {
 
             <!-- 5. MEMORY + SWAP (2px Swap mini bar under RAM bar; Multi-line shows RAM & Swap used/total) -->
             <template v-else-if="col.key === 'memory'">
-              <HoverTooltip placement="top" class="w-full">
+              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.ramPct.toFixed(0) }}%</span>
@@ -763,7 +770,8 @@ const handleHeaderSort = (col) => {
 
             <!-- 6. DISK (+ Line 2 Used/Total in Multi-line Detail) -->
             <template v-else-if="col.key === 'disk'">
-              <HoverTooltip placement="top" class="w-full">
+              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <span class="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums">{{ vm.diskPct.toFixed(0) }}%</span>
@@ -830,7 +838,8 @@ const handleHeaderSort = (col) => {
 
             <!-- 8. RATE (2-column aligned up/down sub-grid + Line 2 Cumulative Traffic in Multi-line Detail) -->
             <template v-else-if="col.key === 'rate'">
-              <div class="flex w-full min-w-0 flex-col justify-center whitespace-nowrap">
+              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <div v-else class="flex w-full min-w-0 flex-col justify-center whitespace-nowrap">
                 <div data-rate-grid="true" class="grid w-full grid-cols-2 gap-1.5 text-[11px] tabular-nums">
                   <span class="truncate text-emerald-600 dark:text-emerald-400">
                     ↑{{ formatSpeedCompact(vm.server.net_out_speed) }}
@@ -1153,7 +1162,7 @@ const handleHeaderSort = (col) => {
                     <div class="border-t border-border/60 pt-1">
                       <div v-if="vm.server.os">OS: {{ vm.server.os }}</div>
                       <div v-if="vm.server.kernel_version">Kernel: {{ vm.server.kernel_version }}</div>
-                      <div v-if="vm.server.agent_version">Agent: v{{ vm.server.agent_version }}</div>
+                      <div v-if="vm.server.agent_version">Agent: {{ formatAgentVersion(vm.server.agent_version) }}</div>
                     </div>
                   </div>
                 </template>

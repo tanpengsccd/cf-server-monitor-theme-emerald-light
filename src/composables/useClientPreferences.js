@@ -66,7 +66,11 @@ const storedGroup = readStr(STORAGE.CLIENT_GROUP)
 const storedLatencyWindow = readStr(STORAGE.CLIENT_LATENCY_WINDOW)
 const storedEditOpenMode = readStr(STORAGE.CLIENT_EDIT_OPEN_MODE)
 
-const viewMode = ref(storedView === 'card' || storedView === 'list' ? storedView : 'list')
+const viewMode = ref(
+  storedView === 'card' || storedView === 'list'
+    ? storedView
+    : (isNarrowViewport() ? 'card' : 'list')
+)
 const detailMode = ref(storedDetail === '1' || storedDetail === 'true')
 const rowDensity = ref(storedRowDensity === 'multi' ? 'multi' : 'single')
 const pinnedColumns = ref(readJsonArray(STORAGE.CLIENT_PINNED_COLS, DEFAULT_PINNED_COLUMNS))
@@ -99,7 +103,9 @@ watch(editOpenMode, val => writeStr(STORAGE.CLIENT_EDIT_OPEN_MODE, val))
 export function applyServerClientDefaults(themeOptions) {
   if (!themeOptions) return
   if (storedView === null && (themeOptions.defaultViewMode === 'card' || themeOptions.defaultViewMode === 'list')) {
-    viewMode.value = themeOptions.defaultViewMode
+    if (!isNarrowViewport() || themeOptions.defaultViewMode === 'card') {
+      viewMode.value = themeOptions.defaultViewMode
+    }
   }
   if (storedDetail === null && typeof themeOptions.defaultDetailMode === 'boolean') {
     detailMode.value = themeOptions.defaultDetailMode

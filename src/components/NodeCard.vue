@@ -77,7 +77,7 @@ const openEdit = () => {
   <div
     role="button"
     tabindex="0"
-    class="emerald-surface group relative flex h-full flex-col justify-between gap-3 rounded-xl border border-border/70 p-3.5 text-left transition-all duration-200 hover:border-emerald-500/40 hover:bg-card hover:shadow-lg hover:shadow-emerald-600/10 tabular-nums"
+    class="emerald-surface group relative flex h-full flex-col gap-3 rounded-xl border border-border/70 p-3.5 text-left transition-all duration-200 hover:border-emerald-500/40 hover:bg-card hover:shadow-lg hover:shadow-emerald-600/10 tabular-nums"
     :class="!online && 'border-rose-500/30'"
     @click="emit('select-node', server)"
     @keydown.enter.prevent="emit('select-node', server)"
@@ -108,7 +108,7 @@ const openEdit = () => {
             <span class="whitespace-nowrap text-[11px]">{{ t('editNodeTip') }}</span>
           </template>
         </HoverTooltip>
-        <img :src="osUrl" :alt="osName" class="size-4 shrink-0" loading="lazy">
+        <img :src="osUrl" :alt="osName" class="size-4 shrink-0 dark:rounded-full dark:bg-white/12 dark:p-[1px]" loading="lazy">
         <img
           v-if="flagUrl"
           :src="flagUrl"
@@ -195,7 +195,7 @@ const openEdit = () => {
     </div>
 
     <!-- Footer telemetry lines (fixed layout even when offline) -->
-    <div class="relative space-y-1.5 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+    <div class="relative mt-auto space-y-1.5 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
       <div
         v-if="!online"
         class="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-md bg-background/75 text-center"
