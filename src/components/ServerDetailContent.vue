@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { showAdminToast } from '../composables/useAdminSession.js'
 import { fetchHistoryAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
 import { DEFAULT_HISTORY_HOURS } from '../utils/constants.js'
@@ -75,6 +76,7 @@ const loadHistory = async (hours = selectedHours.value) => {
 const selectRange = (hours) => {
   if (hours > 24 && !props.isLoggedIn) {
     guestBlocked.value = true
+    showAdminToast(t('guestLongHistoryTip'), 'error')
     return
   }
   guestBlocked.value = false

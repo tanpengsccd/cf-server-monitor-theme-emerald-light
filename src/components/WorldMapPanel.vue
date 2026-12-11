@@ -357,7 +357,7 @@ const handleChartClick = (params) => {
 
     <div class="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1fr_240px]">
       <!-- 2D World Map Canvas with Real Country Outlines -->
-      <div ref="mapContainerRef" class="h-48 w-full sm:h-72">
+      <div ref="mapContainerRef" class="h-40 w-full sm:h-72">
         <VChart
           :option="option"
           autoresize

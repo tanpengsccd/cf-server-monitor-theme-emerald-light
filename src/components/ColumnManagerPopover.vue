@@ -23,11 +23,11 @@ const listMaxHeightPx = ref(280)
 const toggleOpen = () => {
   if (!open.value && rootRef.value && typeof window !== 'undefined') {
     const rect = rootRef.value.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom - 16
-    const spaceAbove = rect.top - 16
+    const spaceBelow = window.innerHeight - rect.bottom - 20
+    const spaceAbove = rect.top - 20
     dropUp.value = spaceBelow < 320 && spaceAbove > spaceBelow
-    const available = Math.max(160, (dropUp.value ? spaceAbove : spaceBelow) - 145)
-    listMaxHeightPx.value = Math.min(300, Math.round(available))
+    const available = Math.max(140, (dropUp.value ? spaceAbove : spaceBelow) - 120)
+    listMaxHeightPx.value = Math.min(280, Math.round(available))
   }
   open.value = !open.value
 }
@@ -44,8 +44,20 @@ const onDocumentClick = (e) => {
   if (!rootRef.value.contains(e.target)) open.value = false
 }
 
-onMounted(() => document.addEventListener('click', onDocumentClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+const onKeydown = (e) => {
+  if (e.key === 'Escape' && open.value) {
+    open.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
@@ -90,14 +102,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         {{ isLoggedIn ? t('colManagerDesc') : t('colManagerDescGuest') }}
       </p>
 
-      <div
-        v-if="narrowGuardActive"
-        class="mb-2 flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[10.5px] leading-snug text-amber-600 dark:text-amber-300"
-      >
-        <Icon icon="tabler:device-tablet" width="14" height="14" class="mt-0.5 shrink-0" />
-        <span>{{ t('colNarrowGuardTip') }}</span>
-      </div>
-
       <div class="space-y-1 overflow-y-auto pr-1" :style="{ maxHeight: `${listMaxHeightPx}px` }">
         <div
           v-for="col in availableColumns"
@@ -120,9 +124,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
               type="button"
               class="inline-flex size-7 items-center justify-center rounded-md border text-xs transition-colors"
               :class="pinnedSet.has(col.key) && !hiddenSet.has(col.key)
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                ? (narrowGuardActive
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400')
                 : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'"
-              :title="t('colPinTip')"
+              :title="pinnedSet.has(col.key) && !hiddenSet.has(col.key) && narrowGuardActive ? t('colPinPausedTip') : t('colPinTip')"
               @click="emit('toggle-pin', col.key)"
             >
               <Icon
