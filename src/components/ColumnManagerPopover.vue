@@ -67,21 +67,31 @@ const pinnedCount = computed(() =>
       class="cf-popover absolute left-0 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
       :class="dropUp ? 'bottom-10' : 'top-10'"
     >
-      <div class="mb-2 flex items-center justify-between border-b border-border/60 pb-2">
+      <div class="mb-2 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">
           <Icon icon="tabler:pin" width="15" height="15" class="text-emerald-500" />
           <span>{{ t('colManagerTitle') }}</span>
         </div>
-        <button
-          type="button"
-          class="rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
-          @click="emit('reset')"
-        >
-          {{ t('colManagerReset') }}
-        </button>
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            class="rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+            @click="emit('reset')"
+          >
+            {{ t('colManagerReset') }}
+          </button>
+          <button
+            v-if="narrow"
+            type="button"
+            class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            :aria-label="t('close')"
+            @click="open = false"
+          >
+            <Icon icon="tabler:x" width="15" height="15" />
+          </button>
+        </div>
       </div>
 
-      <button v-if="narrow" type="button" @click="open = false">{{ t('close') }}</button>
       <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
         {{ isLoggedIn ? t('colManagerDesc') : t('colManagerDescGuest') }}
       </p>

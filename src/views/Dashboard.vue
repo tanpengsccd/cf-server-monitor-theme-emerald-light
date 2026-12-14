@@ -1344,7 +1344,7 @@ const handleOpenEditServer = async (server) => {
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
+              class="inline-flex h-full items-center justify-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
               :class="offlineLast
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'text-muted-foreground hover:bg-muted'"

@@ -331,8 +331,9 @@ body:not(.light) {
 .cf-probes-expanded .cf-probe > span:first-child { white-space: normal; }
 .cf-expansion { overflow-wrap: anywhere; color: var(--foreground); }
 .cf-summary .cf-metrics-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.cf-summary .cf-resources { flex: 1 1 188px; }
+.cf-summary .cf-resources { flex: 1 1 228px; }
 .cf-summary .cf-resources > div { padding: 4px; }
+.cf-summary .cf-resources > div > div { flex-wrap: nowrap; white-space: nowrap; }
 .cf-summary .cf-resources strong, .cf-summary .cf-speeds { font-size: 12px; }
 .cf-summary .cf-speeds { flex: 1 0 124px; justify-content: space-around; }
 .cf-summary .cf-probes { flex: 0 1 96px; }

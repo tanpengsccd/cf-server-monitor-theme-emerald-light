@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAdminSession } from '../composables/useAdminSession.js'
 import { useTheme } from '../composables/useTheme.js'
@@ -34,6 +34,32 @@ const {
 
 const menuOpen = ref(false)
 const showThemeOptions = ref(false)
+
+const handleMenuEscape = (e) => {
+  if (menuOpen.value && e.key === 'Escape') {
+    menuOpen.value = false
+  }
+}
+
+const handleHeaderResize = () => {
+  if (menuOpen.value && typeof window !== 'undefined' && window.innerWidth >= 768) {
+    menuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleMenuEscape)
+    window.addEventListener('resize', handleHeaderResize)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleMenuEscape)
+    window.removeEventListener('resize', handleHeaderResize)
+  }
+})
 const faviconSrc = computed(() => getBackendStaticAssetUrl('favicon.ico', 0))
 
 const themeIcon = computed(() => {
