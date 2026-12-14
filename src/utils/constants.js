@@ -32,6 +32,7 @@ export const STORAGE = Object.freeze({
   JWT_TOKEN: 'jwt_token',
   TURNSTILE_TOKEN: 'turnstile_token',
   TURNSTILE_VERIFIED: 'turnstile_verified',
+  VIEW_PREFIX: 'cfsm:view:v2',
   CLIENT_VIEW_MODE: 'cfsm_emerald_light_view_mode',
   CLIENT_DETAIL_MODE: 'cfsm_emerald_light_detail_mode',
   CLIENT_ROW_DENSITY: 'cfsm_emerald_light_row_density',

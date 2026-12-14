@@ -16,6 +16,9 @@ import TrafficTooltipContent from './TrafficTooltipContent.vue'
 import HoverTooltip from './ui/HoverTooltip.vue'
 import ProgressBar from './ui/ProgressBar.vue'
 
+import { hostActivation } from '../utils/viewport.js'
+const activation = hostActivation()
+
 const props = defineProps({
   server: { type: Object, required: true },
   sysConfig: { type: Object, default: () => ({}) },
@@ -74,13 +77,9 @@ const openEdit = () => {
 </script>
 
 <template>
-  <div
-    role="button"
-    tabindex="0"
+  <article v-on="activation" :data-node="server._key"
     class="emerald-surface group relative flex h-full flex-col gap-3 rounded-xl border border-border/70 p-3.5 text-left transition-all duration-200 hover:border-emerald-500/40 hover:bg-card hover:shadow-lg hover:shadow-emerald-600/10 tabular-nums"
     :class="!online && 'border-rose-500/30'"
-    @click="emit('select-node', server)"
-    @keydown.enter.prevent="emit('select-node', server)"
   >
     <!-- Header -->
     <div class="flex items-center justify-between gap-2">
@@ -91,7 +90,7 @@ const openEdit = () => {
             class="animate-ping absolute inset-0 rounded-full bg-emerald-500 opacity-50"
           />
         </span>
-        <span class="truncate text-sm font-bold text-foreground">{{ server.name }}</span>
+        <button type="button" data-host class="truncate text-sm font-bold text-foreground" @click="emit('select-node', server)">{{ server.name }}</button>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
@@ -253,5 +252,5 @@ const openEdit = () => {
         {{ tag }}
       </span>
     </div>
-  </div>
+  </article>
 </template>

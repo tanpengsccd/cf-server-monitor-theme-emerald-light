@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ColumnManagerPopover from '../components/ColumnManagerPopover.vue'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
@@ -10,7 +10,8 @@ import OverviewStats from '../components/OverviewStats.vue'
 import PingQuickModal from '../components/PingQuickModal.vue'
 import ServerDetailModal from '../components/ServerDetailModal.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
-import { useClientPreferences } from '../composables/useClientPreferences.js'
+import { batchTargets } from '../utils/batchSelection.js'
+import { useAdaptiveView, useClientPreferences } from '../composables/useClientPreferences.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useThemeOptions } from '../composables/useThemeOptions.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
@@ -45,8 +46,7 @@ const {
 const { themeOptions } = useThemeOptions()
 const { perf } = usePerformanceSettings()
 const {
-  viewMode,
-  detailMode,
+  detailMode: savedDetail,
   rowDensity,
   pinnedColumns,
   hiddenColumns,
@@ -70,13 +70,40 @@ const adminMode = computed(() => Boolean(appState.isLoggedIn.value && !visitorPr
 // Strictly Row-Only ("行风格") when managing servers in Admin Mode
 const effectiveViewMode = computed(() => (adminMode.value ? 'list' : viewMode.value))
 
+const root = ref(null)
+const { viewMode, preference, band } = useAdaptiveView(root, visitorPreviewMode, appState.embedMode)
+const expandedKey = ref('')
+// Full tables on smaller layouts require a deliberate choice in this context.
+const fullTable = ref(false)
+const detailMode = computed({
+  get: () => band.value === 'l' ? savedDetail.value : fullTable.value,
+  set(value) {
+    if (band.value === 'l') savedDetail.value = value
+    else fullTable.value = value
+  }
+})
+watch([band, adminMode], () => { fullTable.value = false })
+watch([band, adminMode, effectiveViewMode, detailMode], async () => {
+  const nodes = () => Array.from(root.value?.querySelectorAll('[data-node]') || [])
+  const first = nodes().find(el => el.getBoundingClientRect().bottom > 104)
+  if (!first) return
+  const offset = first.getBoundingClientRect().top
+  if (offset > 160) return
+  await nextTick()
+  const anchor = nodes().find(el => el.dataset.node === first.dataset.node)
+  if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - offset)
+})
+
 const tableLayoutMeta = ref({ availableColumns: [], narrowGuardActive: false })
 const selectedRegion = ref('')
 
 const loading = ref(true)
 const loadError = ref('')
 const hasCorsError = ref(false)
-const servers = ref([])
+const fleet = ref([])
+const servers = computed(() => adminMode.value
+  ? fleet.value.filter(s => s.apiIndex === selectedApiIndex.value && s._adminHydrated)
+  : fleet.value.filter(s => !Number(s.is_hidden)))
 const stats = ref({
   total: 0,
   online: 0,
@@ -144,17 +171,22 @@ const mergedSysConfig = computed(() => ({
   ...(appState.probeNameConfig.value || {})
 }))
 
-const selectedServersForBatch = computed(() => {
-  const idSet = new Set(selectedIds.value)
-  return servers.value.filter(s => idSet.has(s.id))
-})
+const selectedServersForBatch = computed(() =>
+  batchTargets(servers.value, selectedIds.value, selectedApiIndex.value))
+const hiddenCount = computed(() => selectedIds.value.length -
+  displayServers.value.filter(s => selectedIds.value.includes(s._key)).length)
+const allSelected = computed(() => displayServers.value.length > 0 &&
+  displayServers.value.every(s => selectedIds.value.includes(s._key)))
+const canReorder = computed(() => adminMode.value && batchMode.value &&
+  sortKey.value === 'default' && sortDir.value === 1 && !offlineLast.value &&
+  !selectedRegion.value && !searchQuery.value.trim() && selectedGroup.value === 'all')
 
 const hasAnyEnabledDdnsNode = computed(() =>
   servers.value.some(s => Boolean(s.ddns?.enabled))
 )
 
 // WS lifecycle & throttled batch buffer (at most 1 reactive flush per perf.renderThrottleMs >= 1000ms)
-let liveSockets = []
+const liveSockets = new Map()
 let serverIdsByApiIndex = new Map()
 const pendingSamples = new Map()
 let flushTimer = null
@@ -215,7 +247,7 @@ const flushPendingSamples = () => {
   nowTick.value = now
   const maxPoints = sysConfig.value?.latency_window?.points || 20
   const showThreeNet = sysConfig.value?.show_three_net_details === true
-  const nextList = [...servers.value]
+  const nextList = [...fleet.value]
   const indexByKey = new Map(nextList.map((s, idx) => [s._key, idx]))
   let mutated = false
 
@@ -233,8 +265,8 @@ const flushPendingSamples = () => {
   pendingSamples.clear()
 
   if (mutated) {
-    servers.value = nextList
-    recomputeLiveStats(nextList, now)
+    fleet.value = nextList
+    recomputeLiveStats(servers.value, now)
   }
 }
 
@@ -257,10 +289,10 @@ const enqueueSample = ({ apiIndex, serverId, ts, metrics }) => {
 const closeAllSockets = () => {
   clearFlushTimer()
   pendingSamples.clear()
-  for (const sock of liveSockets) {
+  for (const sock of liveSockets.values()) {
     try { sock.close() } catch {}
   }
-  liveSockets = []
+  liveSockets.clear()
 }
 
 const connectSockets = () => {
@@ -279,7 +311,7 @@ const connectSockets = () => {
   const timeoutMinutes = appState.wsTimeoutMinutes.value || 0
 
   for (const [apiIndex, ids] of serverIdsByApiIndex.entries()) {
-    if (!ids || ids.length === 0) continue
+    if (!ids || (!ids.length && !adminMode.value)) continue
     const sock = createLiveSocket(
       'all',
       {
@@ -298,7 +330,7 @@ const connectSockets = () => {
       apiIndex,
       ids
     )
-    liveSockets.push(sock)
+    liveSockets.set(apiIndex, sock)
   }
 }
 
@@ -323,7 +355,7 @@ const loadAdminOverlay = async () => {
       adminPost({ action: 'list' }, apiIdx),
       adminPost({ action: 'get_settings' }, apiIdx)
     ])
-    if (destroyed || !adminMode.value) return
+    if (destroyed || !adminMode.value || selectedApiIndex.value !== apiIdx) return
 
     if (!cfgRes.error && cfgRes.data) {
       adminApiSecret.value = cfgRes.data.api_secret || ''
@@ -337,7 +369,7 @@ const loadAdminOverlay = async () => {
 
     if (!listRes.error && Array.isArray(listRes.data?.servers)) {
       const adminRows = listRes.data.servers
-      const existingByKey = new Map(servers.value.map(s => [s._key, s]))
+      const existingByKey = new Map(fleet.value.map(s => [s._key, s]))
       const mergedList = []
       const seenKeys = new Set()
 
@@ -354,22 +386,20 @@ const loadAdminOverlay = async () => {
       })
 
       // Keep any servers from other apiIndex backends (multi-site setups)
-      for (const s of servers.value) {
+      for (const s of fleet.value) {
         if (!seenKeys.has(s._key) && (s.apiIndex || 0) !== apiIdx) {
           mergedList.push(s)
         }
       }
 
-      servers.value = mergedList
+      fleet.value = mergedList
       // Ensure hidden servers also receive live WS telemetry
       const idList = mergedList.filter(s => (s.apiIndex || 0) === apiIdx).map(s => s.id)
       const prevIds = serverIdsByApiIndex.get(apiIdx) || []
       const hasNewIds = idList.some(id => !prevIds.includes(id))
       serverIdsByApiIndex.set(apiIdx, idList)
-      recomputeLiveStats(mergedList, Date.now())
-      if (hasNewIds) {
-        connectSockets()
-      }
+      recomputeLiveStats(servers.value, Date.now())
+      if (hasNewIds) liveSockets.get(apiIdx)?.updateIds(idList)
       openDeepLinkEditIfNeeded()
     }
   } catch {
@@ -397,7 +427,7 @@ const loadDashboard = async ({ initial = false } = {}) => {
     return
   }
 
-  servers.value = data.servers
+  fleet.value = data.servers
   stats.value = data.stats
   regionStats.value = data.regionStats
   sysConfig.value = data.sysConfig
@@ -424,23 +454,17 @@ const handleManualRefresh = async () => {
 }
 
 // React to switching between Admin Mode & Visitor Preview (or login state / selected site change)
-watch(adminMode, (isAdmin) => {
-  if (isAdmin) {
-    loadAdminOverlay()
-  } else {
-    batchMode.value = false
-    selectedIds.value = []
-    loadDashboard({ initial: false })
-  }
-})
-
-watch(selectedApiIndex, () => {
+watch([adminMode, selectedApiIndex], () => {
+  selectedIds.value = []
+  batchMode.value = false
+  showBatchEditModal.value = false
+  quickDdnsServer.value = copyCmdServer.value = deleteServerTarget.value = editServerTarget.value = null
   adminSettingsLoaded.value = false
-  if (adminMode.value) {
-    selectedIds.value = []
-    loadAdminOverlay()
-  }
-})
+  adminSettings.value = {}
+  adminApiSecret.value = ''
+  recomputeLiveStats(servers.value, nowTick.value)
+  if (adminMode.value) loadAdminOverlay()
+}, { flush: 'sync' })
 
 watch(() => route.query?.edit, () => {
   if (adminMode.value && servers.value.length > 0) {
@@ -493,7 +517,7 @@ const groups = computed(() => {
 })
 
 watch(groups, (list) => {
-  if (selectedGroup.value !== 'all' && !list.includes(selectedGroup.value)) {
+  if (servers.value.length && selectedGroup.value !== 'all' && !list.includes(selectedGroup.value)) {
     selectedGroup.value = 'all'
   }
 })
@@ -544,7 +568,7 @@ const displayServers = computed(() => {
       srv.ip_v6_address,
       srv.ip_v4,
       srv.ip_v6,
-      srv.ddns?.domain
+      adminMode.value && srv.ddns?.domain
     ]
     return fields.some(f => String(f || '').toLowerCase().includes(q))
   })
@@ -613,7 +637,7 @@ const handleToggleDdns = async (server) => {
       action: 'ddns_save',
       server_id: server.id,
       config: nextCfg
-    }, server.apiIndex || selectedApiIndex.value || 0)
+    }, server.apiIndex ?? selectedApiIndex.value ?? 0)
     if (res.error) {
       server.ddns = { ...server.ddns, enabled: prevEnabled }
       showAdminToast(res.error, 'error')
@@ -642,7 +666,7 @@ const handleSyncDdns = async (server) => {
       action: 'ddns_sync',
       server_id: server.id,
       force: true
-    }, server.apiIndex || selectedApiIndex.value || 0)
+    }, server.apiIndex ?? selectedApiIndex.value ?? 0)
     if (res.error || res.data?.ok === false) {
       const detail = res.data?.results?.[0]?.error || res.error || t('ddnsError')
       showAdminToast(detail, 'error')
@@ -697,19 +721,28 @@ const handleToggleSelect = (id) => {
 }
 
 const handleToggleSelectAll = () => {
-  const visibleIds = displayServers.value.map(s => s.id)
-  const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.value.includes(id))
-  selectedIds.value = allSelected ? [] : visibleIds
+  const keys = new Set(selectedIds.value)
+  const remove = allSelected.value
+  for (const s of displayServers.value) {
+    if (remove) keys.delete(s._key)
+    else keys.add(s._key)
+  }
+  selectedIds.value = [...keys]
 }
 
 const handleBatchDelete = async () => {
-  if (selectedIds.value.length === 0) return
-  if (typeof window !== 'undefined' && !window.confirm(`${t('batchDeleteBtn')} (${selectedIds.value.length})?`)) return
   const { adminPost } = await getAdminApi()
+  const targets = selectedServersForBatch.value
+  const site = selectedApiIndex.value
+  if (!batchMode.value || !targets.length) return
+  const names = targets.map(s => s.name || s.id).join(' · ')
+  if (!window.confirm(`${t('batchDeleteBtn')} (${targets.length}) · ${t('siteNumber')} ${site + 1}
+${names}`)) return
   const res = await adminPost({
     action: 'batch_delete',
-    ids: [...selectedIds.value]
-  }, selectedApiIndex.value || 0)
+    ids: targets.map(s => s.id)
+  }, site)
+  if (site !== selectedApiIndex.value) return
   if (res.error) {
     showAdminToast(res.error, 'error')
     return
@@ -719,19 +752,16 @@ const handleBatchDelete = async () => {
   await loadDashboard({ initial: false })
 }
 
-const handleReorder = async (orderedIds) => {
-  if (!Array.isArray(orderedIds) || orderedIds.length === 0) return
-  // Optimistically update local sort_order so row keeps its new position immediately
-  const rank = new Map(orderedIds.map((id, i) => [id, i]))
-  servers.value = servers.value
-    .map(s => (rank.has(s.id) ? { ...s, sort_order: rank.get(s.id) } : s))
-    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-
+const handleReorder = async keys => {
   const { adminPost } = await getAdminApi()
-  const res = await adminPost({
-    action: 'save_order',
-    orders: orderedIds
-  }, selectedApiIndex.value || 0)
+  const site = selectedApiIndex.value
+  if (!canReorder.value || keys.length !== servers.value.length) return
+  const targets = batchTargets(servers.value, keys, site)
+  if (!targets.length) return
+  const rank = new Map(keys.map((key, i) => [key, i]))
+  fleet.value = fleet.value.map(s => rank.has(s._key) ? { ...s, sort_order: rank.get(s._key) } : s)
+  const res = await adminPost({ action: 'save_order', orders: targets.map(s => s.id) }, site)
+  if (site !== selectedApiIndex.value) return
   if (res.error) {
     showAdminToast(res.error, 'error')
     await loadAdminOverlay()
@@ -804,7 +834,7 @@ const handleOpenEditServer = async (server) => {
 </script>
 
 <template>
-  <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
+  <main ref="root" :data-band="band" class="cf-dashboard min-w-0 mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
     <!-- Optional Server-Configured Announcement Banner (theme_options) -->
     <div
       v-if="themeOptions.alertEnabled && (themeOptions.alertTitle || themeOptions.alertContent)"
@@ -988,18 +1018,22 @@ const handleOpenEditServer = async (server) => {
               class="rounded-md border border-border/70 bg-background px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
               @click="handleToggleSelectAll"
             >
-              {{ selectedIds.length === displayServers.length && displayServers.length > 0 ? t('clearSelectionBtn') : t('selectAllBtn') }}
+              {{ allSelected ? t('clearSelectionBtn') : t('selectAllBtn') }}
             </button>
             <span class="hidden items-center gap-1 text-[11px] text-muted-foreground md:inline-flex">
               <Icon icon="tabler:grip-vertical" width="13" height="13" />
-              <span>{{ t('dragSortHint') }}</span>
+              <span>{{ canReorder ? t('dragSortHint') : t('sortLocked') }}</span>
             </span>
           </div>
 
-          <div class="flex items-center gap-1.5">
+          <div class="basis-full break-all">
+            {{ t('siteNumber') }} {{ selectedApiIndex + 1 }} · {{ selectedServersForBatch.map(s => s.name || s.id).join(' · ') }}
+            <strong v-if="hiddenCount">{{ t('hiddenSelected') }} {{ hiddenCount }}</strong>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              :disabled="selectedIds.length === 0"
+              :disabled="!selectedServersForBatch.length"
               class="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-45 dark:bg-emerald-500 dark:text-slate-950"
               @click="showBatchEditModal = true"
             >
@@ -1008,7 +1042,7 @@ const handleOpenEditServer = async (server) => {
             </button>
             <button
               type="button"
-              :disabled="selectedIds.length === 0"
+              :disabled="!selectedServersForBatch.length"
               class="inline-flex h-7 items-center gap-1 rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-45"
               @click="handleBatchDelete"
             >
@@ -1038,10 +1072,14 @@ const handleOpenEditServer = async (server) => {
               data-toolbar-view="true"
               class="inline-flex h-8 items-center overflow-hidden rounded-lg border border-border/70 bg-card p-0.5 text-xs"
             >
+              <button type="button" class="h-full rounded-md px-2.5" :aria-pressed="!preference"
+                :class="!preference && 'bg-emerald-500/15 text-foreground'" @click="viewMode = null">
+                {{ t('autoView') }}
+              </button>
               <button
                 type="button"
                 class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
-                :class="viewMode === 'card'
+                :class="preference === 'card'
                   ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                   : 'text-muted-foreground hover:text-foreground'"
                 :title="t('viewCard')"
@@ -1053,7 +1091,7 @@ const handleOpenEditServer = async (server) => {
               <button
                 type="button"
                 class="inline-flex h-full items-center gap-1 rounded-md px-2.5 font-medium transition-colors"
-                :class="viewMode === 'list'
+                :class="preference === 'list'
                   ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                   : 'text-muted-foreground hover:text-foreground'"
                 :title="t('viewList')"
@@ -1252,6 +1290,9 @@ const handleOpenEditServer = async (server) => {
         :is-logged-in="appState.isLoggedIn.value"
         :admin-mode="adminMode"
         :batch-mode="batchMode"
+        :can-reorder="canReorder"
+        :band="band"
+        v-model:expanded-key="expandedKey"
         :selected-ids="selectedIds"
         :ddns-busy-map="ddnsBusyMap"
         :detail-mode="detailMode"
@@ -1285,7 +1326,7 @@ const handleOpenEditServer = async (server) => {
       <!-- Card Grid View (Visitor Mode only) -->
       <div
         v-else
-        class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        class="cf-cards"
       >
         <NodeCard
           v-for="srv in displayServers"
@@ -1332,7 +1373,7 @@ const handleOpenEditServer = async (server) => {
       :open="Boolean(editServerTarget)"
       :server="editServerTarget"
       :settings="adminSettings"
-      :api-index="editServerTarget?.apiIndex || selectedApiIndex"
+      :api-index="editServerTarget?.apiIndex ?? selectedApiIndex"
       @close="editServerTarget = null"
       @saved="handleServerMutated"
     />
@@ -1343,7 +1384,7 @@ const handleOpenEditServer = async (server) => {
         :open="Boolean(quickDdnsServer)"
         :server="quickDdnsServer"
         :auto-enable="quickDdnsAutoEnable"
-        :api-index="quickDdnsServer?.apiIndex || selectedApiIndex"
+        :api-index="quickDdnsServer?.apiIndex ?? selectedApiIndex"
         @close="quickDdnsServer = null"
         @updated="loadAdminOverlay"
       />
@@ -1366,7 +1407,7 @@ const handleOpenEditServer = async (server) => {
         :server="copyCmdServer"
         :api-secret="adminApiSecret"
         :site-ua="adminSettings.ua || 'cfsm'"
-        :api-index="copyCmdServer?.apiIndex || selectedApiIndex"
+        :api-index="copyCmdServer?.apiIndex ?? selectedApiIndex"
         @close="copyCmdServer = null"
         @open-edit="srv => { copyCmdServer = null; handleOpenEditServer(srv) }"
       />
@@ -1381,7 +1422,7 @@ const handleOpenEditServer = async (server) => {
       <DeleteServerModal
         :open="Boolean(deleteServerTarget)"
         :server="deleteServerTarget"
-        :api-index="deleteServerTarget?.apiIndex || selectedApiIndex"
+        :api-index="deleteServerTarget?.apiIndex ?? selectedApiIndex"
         @close="deleteServerTarget = null"
         @deleted="handleServerMutated"
       />

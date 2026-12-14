@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { getBackendStaticAssetUrl } from '../utils/config.js'
@@ -31,12 +31,21 @@ import TrafficTooltipContent from './TrafficTooltipContent.vue'
 import HoverTooltip from './ui/HoverTooltip.vue'
 import ProgressBar from './ui/ProgressBar.vue'
 
+import { hostActivation } from '../utils/viewport.js'
+
+const AdminRowActions = defineAsyncComponent(() => import('./admin/AdminRowActions.vue'))
+const activation = hostActivation()
+const expandedKey = defineModel('expandedKey', { type: String, default: '' })
+const toggleRow = key => { expandedKey.value = expandedKey.value === key ? '' : key }
+
 const props = defineProps({
   servers: { type: Array, required: true },
   allServers: { type: Array, default: () => [] },
   sysConfig: { type: Object, default: () => ({}) },
   isLoggedIn: { type: Boolean, default: false },
   adminMode: { type: Boolean, default: false },
+  band: { type: String, default: 'l' },
+  canReorder: Boolean,
   batchMode: { type: Boolean, default: false },
   selectedIds: { type: Array, default: () => [] },
   ddnsBusyMap: { type: Object, default: () => ({}) },
@@ -73,7 +82,7 @@ const emit = defineEmits([
 
 const { perf } = usePerformanceSettings()
 const scrollContainerRef = ref(null)
-const containerWidth = ref(1440)
+const containerWidth = ref(0)
 const resizingKey = ref('')
 const copiedKey = ref('')
 const draggingId = ref('')
@@ -84,11 +93,11 @@ let activeDragCleanup = null
 
 const selectedSet = computed(() => new Set(props.selectedIds || []))
 const allVisibleSelected = computed(() =>
-  props.servers.length > 0 && props.servers.every(s => selectedSet.value.has(s.id))
+  props.servers.length > 0 && props.servers.every(s => selectedSet.value.has(s._key))
 )
 
 const handleRowDragStart = (id, event) => {
-  if (!props.adminMode || !props.batchMode) return
+  if (!props.canReorder) return
   draggingId.value = id
   try {
     event.dataTransfer.effectAllowed = 'move'
@@ -97,19 +106,19 @@ const handleRowDragStart = (id, event) => {
 }
 
 const handleRowDragOver = (id, event) => {
-  if (!props.adminMode || !props.batchMode || !draggingId.value || draggingId.value === id) return
+  if (!props.canReorder || !draggingId.value || draggingId.value === id) return
   event.preventDefault()
   dragOverId.value = id
 }
 
 const handleRowDrop = (targetId, event) => {
-  if (!props.adminMode || !props.batchMode || !draggingId.value) return
+  if (!props.canReorder || !draggingId.value) return
   event.preventDefault()
   const fromId = draggingId.value
   draggingId.value = ''
   dragOverId.value = ''
   if (!fromId || fromId === targetId) return
-  const ids = props.servers.map(s => s.id)
+  const ids = props.servers.map(s => s._key)
   const fromIdx = ids.indexOf(fromId)
   const toIdx = ids.indexOf(targetId)
   if (fromIdx < 0 || toIdx < 0) return
@@ -121,6 +130,13 @@ const handleRowDrop = (targetId, event) => {
 const handleRowDragEnd = () => {
   draggingId.value = ''
   dragOverId.value = ''
+}
+
+const moveRow = (index, step) => {
+  if (!props.canReorder) return
+  const keys = props.servers.map(s => s._key)
+  keys.splice(index + step, 0, ...keys.splice(index, 1))
+  emit('reorder', keys)
 }
 
 const latencyWindowOptions = computed(() => [
@@ -235,7 +251,9 @@ const layout = computed(() =>
     showHomeSparklines: perf.showHomeSparklines,
     isLoggedIn: props.isLoggedIn,
     adminMode: props.adminMode,
-    batchMode: props.batchMode,
+    band: { type: String, default: 'l' },
+  canReorder: Boolean,
+  batchMode: props.batchMode,
     pinnedKeys: props.pinnedColumns,
     hiddenKeys: props.hiddenColumns,
     columnWidths: props.columnWidths,
@@ -252,6 +270,9 @@ watch(
   { immediate: true }
 )
 
+const summary = computed(() => !props.detailMode && (
+  props.band !== 'l' || props.batchMode || layout.value.totalWidthPx > containerWidth.value
+))
 const hasAnyCustomWidth = computed(() => layout.value.columns.some(c => c.hasCustomWidth))
 
 // Compute CSS grid template: in Compact mode without custom widths, stretch nicely to 100%;
@@ -448,18 +469,19 @@ const handleHeaderSort = (col) => {
     <div
       ref="scrollContainerRef"
       data-table-scroller="true"
-      class="w-full overflow-x-auto rounded-xl border border-border/70 bg-card"
+      class="cf-table w-full overflow-x-auto rounded-xl border border-border/70 bg-card"
     >
       <div
         class="divide-y divide-border/50"
-        :style="{
+        :style="summary ? {} : {
           width: (detailMode || hasAnyCustomWidth) ? `${layout.totalWidthPx}px` : undefined,
           minWidth: (detailMode || hasAnyCustomWidth) ? '100%' : `${Math.max(820, layout.totalWidthPx)}px`
         }"
       >
         <!-- ==================== TABLE HEADER ==================== -->
         <div
-          class="grid items-center bg-muted text-[11px] font-medium text-muted-foreground select-none"
+          v-if="!summary"
+          class="cf-head grid items-center bg-muted text-[11px] font-medium text-muted-foreground select-none"
           :style="gridStyle"
         >
           <div
@@ -479,8 +501,8 @@ const handleHeaderSort = (col) => {
             ]"
             :style="cellStickyStyle(col)"
           >
-            <input
-              v-if="col.key === 'batchSelect'"
+            <label v-if="col.key === 'batchSelect'" class="grid size-11 shrink-0 place-items-center">
+              <input
               type="checkbox"
               :checked="allVisibleSelected"
               :aria-label="t('selectAllBtn')"
@@ -488,6 +510,7 @@ const handleHeaderSort = (col) => {
               @click.stop
               @change="emit('toggle-select-all')"
             >
+            </label>
 
             <HoverTooltip v-else placement="top" max-width="260px" class="min-w-0">
               <button
@@ -589,28 +612,52 @@ const handleHeaderSort = (col) => {
         </div>
 
         <!-- ==================== DATA ROWS ==================== -->
-        <div
-          v-for="vm in rowViewModels"
-          :key="vm.key"
-          role="button"
-          tabindex="0"
-          :draggable="adminMode && batchMode"
+        <template v-for="(vm, index) in rowViewModels" :key="vm.key">
+        <article
+          v-on="activation"
+          :data-node="vm.key" :data-batch="batchMode" :data-small="band === 's' || containerWidth < 704"
+          :draggable="canReorder"
           :data-row-status="vm.online ? 'online' : 'offline'"
-          class="group grid cursor-pointer items-stretch text-xs transition-colors tabular-nums"
+          class="group grid items-stretch text-xs transition-colors tabular-nums"
           :class="[
-            isMultiLine ? 'min-h-[56px]' : 'h-11',
+            summary ? 'cf-summary' : isMultiLine ? 'min-h-[56px]' : 'min-h-11',
             vm.online ? 'row-surface-online' : 'row-surface-offline',
-            dragOverId === vm.server.id && 'ring-2 ring-inset ring-emerald-500/75',
-            batchMode && selectedSet.has(vm.server.id) && 'ring-1 ring-inset ring-emerald-500/50'
+            dragOverId === vm.key && 'ring-2 ring-inset ring-emerald-500/75',
+            batchMode && selectedSet.has(vm.key) && 'ring-1 ring-inset ring-emerald-500/50'
           ]"
-          :style="gridStyle"
-          @click="emit('select-node', vm.server)"
-          @keydown.enter.prevent="emit('select-node', vm.server)"
-          @dragstart="handleRowDragStart(vm.server.id, $event)"
-          @dragover="handleRowDragOver(vm.server.id, $event)"
-          @drop="handleRowDrop(vm.server.id, $event)"
+          :style="summary ? {} : gridStyle"
+          @dragstart="handleRowDragStart(vm.key, $event)"
+          @dragover="handleRowDragOver(vm.key, $event)"
+          @drop="handleRowDrop(vm.key, $event)"
           @dragend="handleRowDragEnd"
         >
+          <template v-if="summary">
+            <label v-if="batchMode" class="grid size-11 place-items-center">
+              <input type="checkbox" :checked="selectedSet.has(vm.key)" :aria-label="vm.server.name"
+                @change="emit('toggle-select', vm.key)">
+            </label>
+            <div class="cf-identity min-w-0 flex items-center gap-1.5">
+              <span class="cf-status">{{ vm.online ? t('online') : t('offline') }}</span>
+              <button type="button" data-host :disabled="batchMode" class="min-w-0 flex-1 text-left font-semibold"
+                @click="emit('select-node', vm.server)">
+                <span class="line-clamp-2 text-sm wrap-anywhere">{{ vm.server.name }}</span>
+                <span class="block truncate font-normal">{{ [vm.server.region, vm.server.server_group].filter(Boolean).join(' · ') }}</span>
+              </button>
+              <Icon v-if="adminMode && Number(vm.server.is_hidden)" icon="tabler:lock" :title="t('hiddenBadge')" />
+            </div>
+            <div class="cf-row-values">
+              <span v-for="(value, key) in { CPU: vm.cpuPct, RAM: vm.ramPct, Disk: vm.diskPct }" :key="key">
+                {{ key }} {{ vm.online ? Math.round(value) + '%' : '—' }}
+              </span>
+              <span>↑{{ vm.online ? formatSpeedCompact(vm.server.net_out_speed) : '—' }}
+                ↓{{ vm.online ? formatSpeedCompact(vm.server.net_in_speed) : '—' }}</span>
+            </div>
+            <button type="button" class="cf-more rounded-lg hover:bg-muted" :aria-expanded="expandedKey === vm.key"
+              :aria-controls="'more-' + vm.key" @click="toggleRow(vm.key)">
+              {{ expandedKey === vm.key ? t('close') : t('rowMore') }}
+            </button>
+          </template>
+          <template v-else>
           <div
             v-for="(col, colIdx) in layout.columns"
             :key="col.key"
@@ -628,21 +675,10 @@ const handleHeaderSort = (col) => {
           >
             <!-- 0. BATCH SELECT & DRAG HANDLE (Admin Batch/Sort Mode only) -->
             <template v-if="col.key === 'batchSelect'">
-              <div class="flex items-center gap-1.5" @click.stop>
-                <Icon
-                  icon="tabler:grip-vertical"
-                  width="14"
-                  height="14"
-                  class="shrink-0 cursor-grab text-muted-foreground/70 hover:text-foreground active:cursor-grabbing"
-                  :title="t('dragSortHint')"
-                />
-                <input
-                  type="checkbox"
-                  :checked="selectedSet.has(vm.server.id)"
-                  class="size-3.5 cursor-pointer accent-emerald-600"
-                  @change="emit('toggle-select', vm.server.id)"
-                >
-              </div>
+              <label class="grid size-11 shrink-0 place-items-center">
+                <input type="checkbox" :aria-label="vm.server.name" :checked="selectedSet.has(vm.key)"
+                  @change="emit('toggle-select', vm.key)">
+              </label>
             </template>
 
             <!-- 1. OS -->
@@ -662,7 +698,8 @@ const handleHeaderSort = (col) => {
                       class="size-4 shrink-0 rounded-[2px] object-cover"
                       loading="lazy"
                     >
-                    <span class="truncate font-semibold text-foreground">{{ vm.server.name }}</span>
+                    <button type="button" data-host :disabled="batchMode" class="min-w-0 flex-1 truncate text-left font-semibold"
+                      @click="emit('select-node', vm.server)">{{ vm.server.name }}</button>
                     <Icon
                       v-if="adminMode && (vm.server.is_hidden === 1 || vm.server.is_hidden === true)"
                       icon="tabler:lock"
@@ -1349,7 +1386,11 @@ const handleHeaderSort = (col) => {
 
             <!-- Logged-in Actions (Admin inline Copy/Edit/Delete vs Visitor-Preview quick edit link) -->
             <template v-else-if="col.key === 'actions'">
-              <div v-if="adminMode" class="flex items-center gap-0.5" @click.stop>
+              <button v-if="adminMode" type="button" :class="col.effectiveWidthPx > 44 && !batchMode && 'cf-touch-more'"
+                :aria-expanded="expandedKey === vm.key" :aria-controls="'more-' + vm.key" @click="toggleRow(vm.key)">
+                {{ t('rowMore') }}
+              </button>
+              <div v-if="adminMode && col.effectiveWidthPx > 44 && !batchMode" class="cf-inline-actions flex items-center gap-1" @click.stop>
                 <button
                   type="button"
                   class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -1378,7 +1419,7 @@ const handleHeaderSort = (col) => {
                   <Icon icon="tabler:trash" width="14" height="14" />
                 </button>
               </div>
-              <HoverTooltip v-else placement="top">
+              <HoverTooltip v-if="!adminMode" placement="top">
                 <button
                   type="button"
                   class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
@@ -1393,7 +1434,23 @@ const handleHeaderSort = (col) => {
               </HoverTooltip>
             </template>
           </div>
-        </div>
+          </template>
+        </article>
+        <section v-if="expandedKey === vm.key" :id="'more-' + vm.key" class="cf-extra sticky left-0 space-y-2 bg-card p-3 text-xs"
+          :style="{ maxWidth: containerWidth + 'px' }">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong class="break-all">{{ vm.server.name }}</strong>
+            <button v-if="!batchMode" type="button" @click="emit('select-node', vm.server)">{{ t('rowDetail') }}</button>
+            <button v-if="isLoggedIn && !adminMode" type="button" @click="emit('edit-server', vm.server)">{{ t('editNode') }}</button>
+            <template v-if="canReorder">
+              <button type="button" :disabled="!index" @click="moveRow(index, -1)">↑ {{ t('moveEarlier') }}</button>
+              <button type="button" :disabled="index === servers.length - 1" @click="moveRow(index, 1)">↓ {{ t('moveLater') }}</button>
+            </template>
+          </div>
+          <AdminRowActions v-if="adminMode && vm.server._adminHydrated" :server="vm.server" :busy="ddnsBusyMap[vm.server.id]"
+            @action="name => emit(name, vm.server)" />
+        </section>
+        </template>
       </div>
     </div>
   </div>

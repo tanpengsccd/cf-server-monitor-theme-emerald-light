@@ -1,26 +1,15 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { usePopover } from '../composables/usePopover.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { t } from '../utils/i18n.js'
 
 const { perf, isLightweightMode, throttleOptions } = usePerformanceSettings()
-const open = ref(false)
-const panelRef = ref(null)
-
-const onDocumentClick = (e) => {
-  if (!open.value || !panelRef.value) return
-  if (!panelRef.value.contains(e.target)) {
-    open.value = false
-  }
-}
-
-onMounted(() => document.addEventListener('click', onDocumentClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+const { root: rootRef, panel, open, narrow } = usePopover()
 </script>
 
 <template>
-  <div ref="panelRef" class="relative">
+  <div ref="rootRef" class="relative">
     <button
       type="button"
       class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
@@ -35,9 +24,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <span class="hidden md:inline">{{ t('perfSettings') }}</span>
     </button>
 
+    <Teleport to="body" :disabled="!narrow">
     <div
+      ref="panel"
       v-if="open"
-      class="absolute right-0 top-10 z-40 w-80 rounded-xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-xl shadow-black/15 dark:shadow-black/45"
+      class="cf-popover absolute right-0 top-10 z-40 w-80 rounded-xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-xl shadow-black/15 dark:shadow-black/45"
     >
       <div class="mb-2.5 flex items-center justify-between border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">
@@ -46,7 +37,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         </div>
         <button
           type="button"
-          class="text-muted-foreground hover:text-foreground"
+          :aria-label="t('close')" class="text-muted-foreground hover:text-foreground"
           @click="open = false"
         >
           <Icon icon="tabler:x" width="15" height="15" />
@@ -93,7 +84,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
           <input v-model="perf.enableChartAnimation" type="checkbox" class="size-4 accent-emerald-600">
         </label>
 
-        <div class="flex items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span>{{ t('perfThrottle') }}</span>
           <div class="flex gap-1 rounded-md bg-muted p-0.5">
             <button
@@ -116,5 +107,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         {{ t('perfStoredLocally') }}
       </div>
     </div>
+    </Teleport>
   </div>
 </template>

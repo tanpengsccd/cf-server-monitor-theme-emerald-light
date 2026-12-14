@@ -129,7 +129,7 @@ const applyConfigResults = (configs) => {
   applyDefaultLanguage(primary.default_language)
 
   applyServerThemeOptions(primary.theme_options)
-  applyServerClientDefaults(primary.theme_options)
+  applyServerClientDefaults(primary.theme_options, primary.display_mode, valid[0].baseUrl)
   applyServerPerfDefaults(primary.theme_options)
 
   probeNameConfig.value = {
@@ -311,7 +311,7 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
 
     <!-- Main Workspace Shell (shifts cleanly for 60px rail / 240px sidebar on desktop) -->
     <div
-      class="flex min-h-screen flex-1 flex-col transition-[padding] duration-200 ease-out"
+      class="flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out"
       :class="showAdminChrome ? (sidebarExpanded ? 'md:pl-[240px]' : 'md:pl-[60px]') : ''"
     >
       <AppHeader

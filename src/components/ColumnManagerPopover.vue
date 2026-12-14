@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { usePopover } from '../composables/usePopover.js'
+import { computed, ref } from 'vue'
 import { currentLang, t } from '../utils/i18n.js'
 import { getColumnLabel, getColumnPurpose } from '../utils/tableColumns.js'
 
@@ -15,8 +16,7 @@ const props = defineProps({
 
 const emit = defineEmits(['toggle-pin', 'toggle-hide', 'reset'])
 
-const open = ref(false)
-const rootRef = ref(null)
+const { root: rootRef, panel, open, narrow } = usePopover()
 const dropUp = ref(false)
 const listMaxHeightPx = ref(280)
 
@@ -39,25 +39,6 @@ const pinnedCount = computed(() =>
   props.availableColumns.filter(col => col.pinnable && pinnedSet.value.has(col.key) && !hiddenSet.value.has(col.key)).length
 )
 
-const onDocumentClick = (e) => {
-  if (!open.value || !rootRef.value) return
-  if (!rootRef.value.contains(e.target)) open.value = false
-}
-
-const onKeydown = (e) => {
-  if (e.key === 'Escape' && open.value) {
-    open.value = false
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('click', onDocumentClick)
-  document.addEventListener('keydown', onKeydown)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick)
-  document.removeEventListener('keydown', onKeydown)
-})
 </script>
 
 <template>
@@ -67,7 +48,7 @@ onBeforeUnmount(() => {
       class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-emerald-500/40 hover:text-foreground"
       :class="open && 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'"
       :title="t('colManagerTitle')"
-      @click.stop="toggleOpen"
+      :aria-expanded="open" @click.stop="toggleOpen"
     >
       <Icon icon="tabler:columns-3" width="15" height="15" />
       <span>{{ t('colManager') }}</span>
@@ -79,9 +60,11 @@ onBeforeUnmount(() => {
       </span>
     </button>
 
+    <Teleport to="body" :disabled="!narrow">
     <div
+      ref="panel"
       v-if="open"
-      class="absolute left-0 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
+      class="cf-popover absolute left-0 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl shadow-black/20 dark:shadow-black/50"
       :class="dropUp ? 'bottom-10' : 'top-10'"
     >
       <div class="mb-2 flex items-center justify-between border-b border-border/60 pb-2">
@@ -98,6 +81,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <button v-if="narrow" type="button" @click="open = false">{{ t('close') }}</button>
       <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
         {{ isLoggedIn ? t('colManagerDesc') : t('colManagerDescGuest') }}
       </p>
@@ -154,5 +138,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>

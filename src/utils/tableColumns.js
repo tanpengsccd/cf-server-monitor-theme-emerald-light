@@ -22,7 +22,7 @@ export const TABLE_COLUMNS = Object.freeze([
     key: 'batchSelect',
     group: 'anchor',
     labelKey: 'colBatch',
-    widthPx: 58,
+    widthPx: 44,
     pinnable: false,
     hideable: false,
     resizable: false,
@@ -505,41 +505,31 @@ export function resolveTableLayout({
     return isMulti && col.multiWidthPx ? col.multiWidthPx : col.widthPx
   }
 
-  // Determine effective sticky set with 65% responsive guard (accounting for right-sticky actions column if logged in)
-  const safeContainerWidth = Number(containerWidth) > 0 ? Number(containerWidth) : 1440
-  const rightStickyWidth = ordered
-    .filter(col => col.stickyRight)
-    .reduce((sum, col) => sum + resolvedWidth(col), 0)
-  const availableForLeftSticky = Math.max(240, safeContainerWidth - rightStickyWidth)
-  let effectiveStickyKeys = new Set()
-  let narrowGuardActive = false
-
-  if (detailMode) {
-    const requestedPinned = ordered.filter(col => col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key)))
-    const requestedPinnedWidth = requestedPinned.reduce((sum, col) => sum + resolvedWidth(col), 0)
-
-    if (requestedPinnedWidth <= availableForLeftSticky * 0.65) {
-      effectiveStickyKeys = new Set(requestedPinned.map(c => c.key))
-    } else {
-      narrowGuardActive = true
-      const anchorWidth = ordered
-        .filter(col => col.group === 'anchor')
-        .reduce((sum, col) => sum + resolvedWidth(col), 0)
-      if (anchorWidth <= availableForLeftSticky * 0.65) {
-        effectiveStickyKeys = new Set(ordered.filter(col => col.group === 'anchor').map(col => col.key))
-      } else {
-        effectiveStickyKeys = new Set(['name'])
-      }
-    }
+  // Effective widths are local to this layout. Never mutate saved preferences.
+  const width = Number.isFinite(containerWidth) ? containerWidth : 1440
+  const budget = Math.max(0, Math.floor(Math.min(width * 0.6, width - 160)))
+  const widths = new Map(ordered.map(col => [col.key, resolvedWidth(col)]))
+  let rightStickyWidth = widths.get('actions') || 0
+  let left = detailMode ? ordered.filter(c => c.group === 'anchor' || (c.pinnable && pinnedSet.has(c.key))) : []
+  const excess = () => left.reduce((n, c) => n + widths.get(c.key), rightStickyWidth) - budget
+  const narrowGuardActive = excess() > 0
+  if (excess() > 0) left = left.filter(c => c.group === 'anchor')
+  if (excess() > 0 && left.length) widths.set('name', Math.max(96, widths.get('name') - excess()))
+  if (excess() > 0 && rightStickyWidth > 44) {
+    rightStickyWidth = 44
+    widths.set('actions', 44)
   }
+  if (excess() > 0) left = []
+  if (excess() > 0) rightStickyWidth = 0
+  const effectiveStickyKeys = new Set(left.map(c => c.key))
 
   let leftOffset = 0
   let lastStickyKey = null
   const finalColumns = ordered.map((col) => {
-    const widthPx = resolvedWidth(col)
+    const widthPx = widths.get(col.key)
     const isPinnedPref = col.group === 'anchor' || (col.pinnable && pinnedSet.has(col.key))
     const isSticky = effectiveStickyKeys.has(col.key)
-    const isStickyRight = Boolean(col.stickyRight)
+    const isStickyRight = Boolean(col.stickyRight && rightStickyWidth)
     const stickyLeft = isSticky ? leftOffset : null
     const stickyRightOffset = isStickyRight ? 0 : null
     if (isSticky) {

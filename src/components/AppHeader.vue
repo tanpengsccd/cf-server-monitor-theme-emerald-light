@@ -30,6 +30,7 @@ const {
   openSettingsPalette
 } = useAdminSession()
 
+const menuOpen = ref(false)
 const showThemeOptions = ref(false)
 const faviconSrc = computed(() => getBackendStaticAssetUrl('favicon.ico', 0))
 
@@ -104,8 +105,8 @@ const handleOpenAdmin = () => {
 </script>
 
 <template>
-  <header class="emerald-header-blur sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur-md">
-    <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-3 px-4">
+  <header class="emerald-header-blur sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
+    <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-1 px-2 md:gap-3 md:px-4">
       <div class="flex min-w-0 items-center gap-2">
         <!-- Mobile Sidebar Trigger (logged-in Admin Mode only) -->
         <button
@@ -180,7 +181,13 @@ const handleOpenAdmin = () => {
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <button type="button" class="grid shrink-0 place-items-center md:hidden" :aria-expanded="menuOpen"
+        :aria-label="t('rowMore')" aria-controls="header-actions" @click="menuOpen = !menuOpen">
+        <Icon icon="tabler:dots" width="20" height="20" />
+      </button>
+      <div v-if="menuOpen" class="fixed inset-x-0 top-full h-screen md:hidden" @click="menuOpen = false" />
+      <div id="header-actions" class="cf-header-actions shrink-0 items-center gap-1.5 md:flex"
+        :class="menuOpen ? 'flex' : 'hidden'" @keydown.esc="menuOpen = false">
         <!-- Settings Cmd+K Quick Search Trigger (Admin Mode) -->
         <button
           v-if="showAdminChrome"
@@ -203,7 +210,7 @@ const handleOpenAdmin = () => {
             ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
             : 'border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'"
           :title="visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview')"
-          @click="toggleVisitorPreview"
+          @click="menuOpen = false; toggleVisitorPreview()"
         >
           <Icon :icon="visitorPreviewMode ? 'tabler:layout-dashboard' : 'tabler:eye'" width="15" height="15" />
           <span class="hidden sm:inline">{{ visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview') }}</span>
@@ -216,9 +223,9 @@ const handleOpenAdmin = () => {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="hidden h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:inline-flex"
+          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:inline-flex"
           :title="t('themeOptionsTitle')"
-          @click="showThemeOptions = true"
+          @click="menuOpen = false; showThemeOptions = true"
         >
           <Icon icon="tabler:palette" width="16" height="16" />
           <span class="hidden xl:inline">{{ t('themeOptionsTitle') }}</span>
@@ -262,7 +269,7 @@ const handleOpenAdmin = () => {
           class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('adminPanel')"
           :aria-label="t('adminPanel')"
-          @click="handleOpenAdmin"
+          @click="menuOpen = false; handleOpenAdmin()"
         >
           <Icon icon="tabler:settings" width="17" height="17" />
         </button>

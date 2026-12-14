@@ -75,11 +75,15 @@ watch(() => props.open, (isOpen) => {
 const submit = async () => {
   const activeKeys = Object.keys(enabled).filter(k => enabled[k])
   if (activeKeys.length === 0 || props.servers.length === 0 || saving.value) return
+  const site = props.apiIndex
+  const targets = [...props.servers]
+  if (targets.some(s => !s._adminHydrated || s.apiIndex !== site || s._key !== `${site}:${s.id}`)) return
   saving.value = true
   errorMsg.value = ''
   try {
     let okCount = 0
-    for (const srv of props.servers) {
+    for (const srv of targets) {
+      if (!props.open || props.apiIndex !== site) return
       const payload = {
         action: 'edit',
         id: srv.id,
@@ -132,10 +136,11 @@ const submit = async () => {
           payload[k] = values[k]
         }
       }
-      const res = await adminPost(payload, props.apiIndex)
+      const res = await adminPost(payload, site)
       if (!res.error) okCount++
     }
-    showAdminToast(`${okCount}/${props.servers.length} ✓`, 'success')
+    if (site !== props.apiIndex) return
+    showAdminToast(`${okCount}/${targets.length} ✓`, 'success')
     emit('saved')
     emit('close')
   } catch (e) {

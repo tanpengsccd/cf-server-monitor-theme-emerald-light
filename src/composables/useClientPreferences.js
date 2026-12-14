@@ -1,8 +1,8 @@
-import { ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { LATENCY_TIMEFRAMES, STORAGE } from '../utils/constants.js'
 import { DEFAULT_SORT_DIR, isValidSortKey } from '../utils/nodeSort.js'
 import { BASE_ANCHOR_COLUMNS, DEFAULT_PINNED_COLUMNS } from '../utils/tableColumns.js'
-import { isNarrowViewport } from '../utils/viewport.js'
+import { isNarrowViewport, layoutBand, resolveView } from '../utils/viewport.js'
 
 export function detectDefaultEditOpenMode() {
   if (typeof window === 'undefined') return 'newTab'
@@ -56,7 +56,6 @@ const readJsonObject = (key) => {
   return {}
 }
 
-const storedView = readStr(STORAGE.CLIENT_VIEW_MODE)
 const storedDetail = readStr(STORAGE.CLIENT_DETAIL_MODE)
 const storedRowDensity = readStr(STORAGE.CLIENT_ROW_DENSITY)
 const storedSortKey = readStr(STORAGE.CLIENT_SORT_KEY)
@@ -66,11 +65,82 @@ const storedGroup = readStr(STORAGE.CLIENT_GROUP)
 const storedLatencyWindow = readStr(STORAGE.CLIENT_LATENCY_WINDOW)
 const storedEditOpenMode = readStr(STORAGE.CLIENT_EDIT_OPEN_MODE)
 
-const viewMode = ref(
-  storedView === 'card' || storedView === 'list'
-    ? storedView
-    : (isNarrowViewport() ? 'card' : 'list')
-)
+const site = ref({})
+const fallback = new Map()
+
+export function viewStorage(embedded, win = globalThis) {
+  const storage = () => embedded ? win.sessionStorage : win.localStorage
+  const read = key => {
+    if (fallback.has(key)) return fallback.get(key)
+    try { return storage().getItem(key) } catch { return null }
+  }
+  const write = (key, value) => {
+    try {
+      if (value) storage().setItem(key, value)
+      else storage().removeItem(key)
+      fallback.delete(key)
+    } catch { fallback.set(key, value) }
+  }
+  return { read, write }
+}
+
+export function migrateView(store, prefix) {
+  const marker = STORAGE.VIEW_PREFIX + ':migrated'
+  if (store.read(marker)) return
+  const legacy = store.read(STORAGE.CLIENT_VIEW_MODE)
+  const key = prefix + ':l'
+  if (['card', 'list'].includes(legacy) && !store.read(key)) store.write(key, legacy)
+  store.write(marker, '1')
+}
+
+export function useAdaptiveView(root, preview, embed) {
+  const width = ref(globalThis.innerWidth || 1024)
+  const band = computed(() => layoutBand(width.value))
+  const preference = ref(null)
+  const prefix = computed(() => [
+    STORAGE.VIEW_PREFIX, encodeURIComponent(site.value.alias || 'default'), 'emerald',
+    preview.value ? 'preview' : 'guest', embed.value ? 'embed' : 'standalone'
+  ].join(':'))
+  const key = computed(() => prefix.value + ':' + band.value)
+  const load = () => {
+    const store = viewStorage(embed.value)
+    if (!embed.value && !preview.value) migrateView(store, prefix.value)
+    const value = store.read(key.value)
+    preference.value = ['card', 'list'].includes(value) ? value : null
+  }
+  watch(key, load, { immediate: true, flush: 'sync' })
+  const viewMode = computed({
+    get: () => resolveView(band.value, preference.value, site.value.theme, site.value.display),
+    set(value) {
+      preference.value = ['card', 'list'].includes(value) ? value : null
+      viewStorage(embed.value).write(key.value, preference.value)
+    }
+  })
+  let observer, frame
+  const measure = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (root.value?.clientWidth) width.value = root.value.clientWidth
+    })
+  }
+  const sync = e => { if (!e.key || e.key === key.value) load() }
+  onMounted(() => {
+    measure()
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure)
+      observer.observe(root.value)
+    } else window.addEventListener('resize', measure)
+    window.addEventListener('storage', sync)
+  })
+  onBeforeUnmount(() => {
+    observer?.disconnect()
+    cancelAnimationFrame(frame)
+    window.removeEventListener('resize', measure)
+    window.removeEventListener('storage', sync)
+  })
+  return { band, preference, viewMode }
+}
+
 const detailMode = ref(storedDetail === '1' || storedDetail === 'true')
 const rowDensity = ref(storedRowDensity === 'multi' ? 'multi' : 'single')
 const pinnedColumns = ref(readJsonArray(STORAGE.CLIENT_PINNED_COLS, DEFAULT_PINNED_COLUMNS))
@@ -87,7 +157,6 @@ const editOpenMode = ref(
     : detectDefaultEditOpenMode()
 )
 
-watch(viewMode, val => writeStr(STORAGE.CLIENT_VIEW_MODE, val))
 watch(detailMode, val => writeStr(STORAGE.CLIENT_DETAIL_MODE, val ? '1' : '0'))
 watch(rowDensity, val => writeStr(STORAGE.CLIENT_ROW_DENSITY, val))
 watch(pinnedColumns, val => writeStr(STORAGE.CLIENT_PINNED_COLS, JSON.stringify(val)), { deep: true })
@@ -100,13 +169,9 @@ watch(selectedGroup, val => writeStr(STORAGE.CLIENT_GROUP, val))
 watch(latencyWindow, val => writeStr(STORAGE.CLIENT_LATENCY_WINDOW, val))
 watch(editOpenMode, val => writeStr(STORAGE.CLIENT_EDIT_OPEN_MODE, val))
 
-export function applyServerClientDefaults(themeOptions) {
+export function applyServerClientDefaults(themeOptions, display, alias) {
+  site.value = { theme: themeOptions?.defaultViewMode, display, alias }
   if (!themeOptions) return
-  if (storedView === null && (themeOptions.defaultViewMode === 'card' || themeOptions.defaultViewMode === 'list')) {
-    if (!isNarrowViewport() || themeOptions.defaultViewMode === 'card') {
-      viewMode.value = themeOptions.defaultViewMode
-    }
-  }
   if (storedDetail === null && typeof themeOptions.defaultDetailMode === 'boolean') {
     detailMode.value = themeOptions.defaultDetailMode
   }
@@ -206,7 +271,6 @@ export function useClientPreferences() {
   }
 
   return {
-    viewMode,
     detailMode,
     rowDensity,
     pinnedColumns,

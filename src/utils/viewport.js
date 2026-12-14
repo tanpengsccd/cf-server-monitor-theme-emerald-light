@@ -30,3 +30,41 @@ export function openUrlInNewTab(url, win = typeof window !== 'undefined' ? windo
   win.open(url, '_blank', 'noopener,noreferrer')
   return true
 }
+
+// Layout uses available CSS pixels, independent of the editing input device.
+export function layoutBand(width) {
+  return width < NARROW_VIEWPORT_BREAKPOINT_PX ? 's' : width < 1024 ? 'm' : 'l'
+}
+
+export function resolveView(band, choice, themeDefault, displayMode) {
+  if (choice === 'card' || choice === 'list') return choice
+  if (band === 's') return 'card'
+  if (band === 'm') return 'list'
+  if (themeDefault === 'list' || themeDefault === 'card') return themeDefault
+  return ['bar', 'ring'].includes(displayMode) ? 'card' : 'list'
+}
+
+// Guard only host navigation. Leave native keyboard activation and scrolling alone.
+export function hostActivation() {
+  let start
+  let moved = false
+  const check = e => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true
+  }
+  return {
+    pointerdown(e) {
+      start = { x: e.clientX, y: e.clientY }
+      moved = false
+    },
+    pointermove: check,
+    pointercancel() { moved = true },
+    clickCapture(e) {
+      if (!e.detail || !e.target.closest('[data-host]')) return
+      check(e)
+      if (moved) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+  }
+}

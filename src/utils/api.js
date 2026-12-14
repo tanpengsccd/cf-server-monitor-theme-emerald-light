@@ -516,6 +516,13 @@ export const createLiveSocket = (subscribe, handlers = {}, apiIndex = 0, serverI
   connect()
 
   return {
+    updateIds(ids) {
+      if (scope !== 'all') return
+      serverIds = ids
+      if (connected && ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'subscribe', scope, ids }))
+      }
+    },
     close() {
       manualClose = true
       clearTimers()
