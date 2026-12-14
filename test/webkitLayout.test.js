@@ -68,3 +68,10 @@ test('Vite emits local font files and leaves non-font inlining to its default th
     assert.equal(assetsInlineLimit(file, Buffer.alloc(10)), undefined)
   }
 })
+
+test('login subtitle and detail specs avoid cross-engine wrap drift', () => {
+  const login = component('admin/AdminLoginView')
+  assert.doesNotMatch(login, /\btext-balance\b/)
+  assert.match(login, /<p class="[^"]*\bmax-w-\[260px\](?:\s|")[^"]*">\{\{\s*t\('adminLoginSubtitle'\)\s*\}\}<\/p>/)
+  assert.match(component('ServerDetailContent'), /grid-cols-\[9em_minmax\(0,1fr\)\]/)
+})

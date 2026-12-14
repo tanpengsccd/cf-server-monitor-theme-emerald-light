@@ -171,7 +171,7 @@ const handlePasskeyLogin = async () => {
           <Icon icon="tabler:shield-lock" width="26" height="26" />
         </div>
         <h1 class="text-lg font-bold tracking-tight text-foreground">{{ siteTitle }} · {{ t('adminLoginTitle') }}</h1>
-        <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
+        <p class="mt-1 max-w-[260px] text-xs leading-relaxed text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
       </div>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
