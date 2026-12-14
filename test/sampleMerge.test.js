@@ -50,17 +50,21 @@ test('mergeServerSample performs incremental merge without wiping omitted report
   assert.equal(mergedTimeout.loss_ct, 100)
 })
 
-test('appendLiveLatencyPoint appends bounded points when sample contains 3-net fields', () => {
-  const srv = { ping: [{ ts: 1, ct: 20 }], loss: [{ ts: 1, ct: 0 }] }
-  const next = appendLiveLatencyPoint(srv, { ping_ct: null, loss_ct: 100 }, 2000, 2)
-  assert.equal(next.ping.length, 2)
-  assert.equal(next.ping[1].ct, null)
-  assert.equal(next.loss[1].ct, 100)
-
-  const bounded = appendLiveLatencyPoint(next, { ping_ct: 30, loss_ct: 0 }, 3000, 2)
-  assert.equal(bounded.ping.length, 2)
-  assert.equal(bounded.ping[0].ct, null)
-  assert.equal(bounded.ping[1].ct, 30)
+test('rapid samples replace one time bucket without evicting the 2h window', () => {
+  const ts = 1700000000000
+  const ping = Array.from({ length: 20 }, (_, i) => ({ ts: ts + i * 360000, ct: 20 }))
+  let server = { ping, loss: [] }
+  for (let i = 0; i < 20; i++) {
+    server = appendLiveLatencyPoint(server, { ping_ct: i, loss_ct: 0, ping_node_4: null }, ping[19].ts + i * 1000)
+  }
+  assert.equal(server.ping.length, 20)
+  assert.equal(server.ping[0].ts, ts)
+  assert.equal(server.ping.at(-1).ct, 19)
+  assert.equal(server.ping.at(-1).node_4, null)
+  assert.equal(server.loss.at(-1).ct, 0)
+  const timeout = mergeServerSample({ ping_ct: 42, loss_ct: 0 }, { ping_ct: null }, ts)
+  assert.equal(timeout.loss_ct, undefined)
+  assert.equal(mergeServerSample(timeout, { cpu: 10 }, ts + 1).ping_ct, null)
 })
 
 test('getServerIpInfo resolves real IPv4/IPv6 with fallback and mergeServerSample protects real IPs from WS reachability flags', () => {

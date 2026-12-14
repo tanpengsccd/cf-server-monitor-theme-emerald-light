@@ -5,7 +5,7 @@ import { usePerformanceSettings } from '../composables/usePerformanceSettings.js
 import { useTheme } from '../composables/useTheme.js'
 import '../utils/echarts.js'
 import { t } from '../utils/i18n.js'
-import { extractHistoryProbeSeries, normalizeProbeValue, PROBE_DEFS } from '../utils/latencyTriState.js'
+import { extractHistoryProbeSeries, probeAt, pingLabel, PROBE_DEFS } from '../utils/latencyTriState.js'
 import { formatChartTime } from '../utils/time.js'
 
 const props = defineProps({
@@ -41,10 +41,9 @@ const pingOption = computed(() => ({
       const lines = [`<strong>${params[0].axisValue}</strong>`]
       for (const s of probeSeries.value) {
         const def = PROBE_DEFS.find(d => d.key === s.key)
-        const p = normalizeProbeValue(row[def.pingField])
-        const l = normalizeProbeValue(row[def.lossField])
+        const { ping: p, loss: l } = probeAt(row, def.key)
         if (p.state === 'disabled' && l.state === 'disabled') continue
-        const pStr = p.state === 'timeout' ? t('timeout') : p.state === 'ok' ? `${Math.round(p.value)} ms` : '--'
+        const pStr = pingLabel(p, t('timeout'))
         const lStr = l.state === 'timeout' ? t('timeout') : l.state === 'ok' ? `${Number(l.value).toFixed(l.value === 0 ? 0 : 1)}%` : ''
         lines.push(`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:6px;"></span>${s.label}: <strong>${pStr}</strong>${lStr ? ` (${t('loss')} ${lStr})` : ''}`)
       }
@@ -99,7 +98,7 @@ const lossOption = computed(() => ({
       const lines = [`<strong>${params[0].axisValue}</strong>`]
       for (const s of probeSeries.value) {
         const def = PROBE_DEFS.find(d => d.key === s.key)
-        const l = normalizeProbeValue(row[def.lossField])
+        const { loss: l } = probeAt(row, def.key)
         if (l.state === 'disabled') continue
         const lStr = l.state === 'timeout' ? t('timeout') : `${Number(l.value).toFixed(l.value === 0 ? 0 : 1)}%`
         lines.push(`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:6px;"></span>${s.label}: <strong>${lStr}</strong>`)

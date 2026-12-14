@@ -13,25 +13,9 @@ const clamped = computed(() => {
   return Math.max(0, Math.min(100, n))
 })
 
-const fillClass = computed(() => {
-  switch (props.tone) {
-    case 'danger':
-    case 'exhausted':
-    case 'error':
-      return 'bg-rose-500'
-    case 'warn':
-    case 'warning':
-      return 'bg-amber-500'
-    case 'info':
-      return 'bg-sky-500/85 dark:bg-sky-400/85'
-    case 'unlimited':
-      return 'bg-slate-400/60 dark:bg-slate-500/60'
-    case 'ok':
-    case 'success':
-    default:
-      return 'bg-emerald-500'
-  }
-})
+const fillTone = computed(() => ({
+  exhausted: 'danger', error: 'danger', warning: 'warn', success: 'ok', unlimited: 'neutral', info: 'neutral'
+}[props.tone] || props.tone))
 </script>
 
 <template>
@@ -40,8 +24,8 @@ const fillClass = computed(() => {
     :style="{ height: `${height}px` }"
   >
     <div
-      class="h-full rounded-full transition-[width] duration-200"
-      :class="fillClass"
+      class="h-full rounded-full bg-[var(--t-line)] transition-[width] duration-200"
+      :data-tone="fillTone"
       :style="{ width: `${clamped}%` }"
     />
   </div>

@@ -132,8 +132,8 @@ export const TABLE_COLUMNS = Object.freeze([
     pinnable: true,
     hideable: true,
     requiresLatencyConfig: true,
-    purposeZh: '该运营商独立探测延迟趋势小图与所选时间段（实时 / 30m / 1h / 2h）统计均值；仅超时标红，点击弹出三网延迟/丢包详情图。',
-    purposeEn: 'Per-carrier latency sparkline and timeframe average (Now / 30m / 1h / 2h); red for timeout only, click to open latency modal.'
+    purposeZh: '该运营商独立探测延迟趋势小图与所选时间段（实时 / 30m / 1h / 2h）统计均值；即时超时优先，点击弹出三网延迟/丢包详情图。',
+    purposeEn: 'Per-carrier latency sparkline and timeframe average (Now / 30m / 1h / 2h); live timeout takes priority, click to open latency modal.'
   })),
 
   // 4th carrier (BGP/Broadnet) grouped directly adjacent to CT/CU/CM in Detail mode for side-by-side latency comparison
@@ -146,8 +146,8 @@ export const TABLE_COLUMNS = Object.freeze([
     widthPx: 102,
     pinnable: true,
     hideable: true,
-    purposeZh: '该节点到对应线路（BGP）的实时往返延迟 (RTT) 与丢包率；未配置留空，仅超时标红显示“超时”。',
-    purposeEn: 'Measured RTT latency and packet loss to BGP; blank if disabled, red for Timeout only.'
+    purposeZh: '该节点到对应线路（BGP）的实时往返延迟 (RTT) 与丢包率；未配置留空，即时超时优先显示“超时”。',
+    purposeEn: 'Measured RTT latency and packet loss to BGP; blank if disabled, live timeout takes priority.'
   },
 
   // Optional custom probe nodes 1..4 grouped alongside the 4 carrier latency columns
@@ -161,8 +161,8 @@ export const TABLE_COLUMNS = Object.freeze([
     pinnable: true,
     hideable: true,
     optionalCheck: servers => servers.some(
-      s => normalizeProbeValue(s?.[def.pingField]).state !== 'disabled'
-        || normalizeProbeValue(s?.[def.lossField]).state !== 'disabled'
+      s => s._metrics ? s._metrics.probes.some(p => p.key === def.key)
+        : normalizeProbeValue(s?.[def.pingField]).state !== 'disabled' || normalizeProbeValue(s?.[def.lossField]).state !== 'disabled'
     ),
     purposeZh: '该节点到自定义探测目标的实时延迟与丢包率；未配置时该格纯留白占位。',
     purposeEn: 'Latency & packet loss to this custom probe target; blank when unconfigured.'
@@ -407,6 +407,8 @@ export function clampColumnWidth(col, rawWidth) {
 }
 
 export function getColumnLabel(col, sysConfig = {}, translateFn = k => k) {
+  if (col.key === 'billing' && sysConfig.show_price === false) return translateFn('expire')
+  if (col.key === 'billing' && sysConfig.show_expire === false) return translateFn('price')
   if (col.probeDef) {
     return resolveProbeLabel(col.probeDef, sysConfig)
   }
@@ -427,17 +429,13 @@ export function getColumnPurpose(col, lang = 'zh') {
  *    - `optionalCheck` columns (diskIo, gpu, node_1..4) appear only when >=1 server in `allServers` has data.
  *    - User-hidden columns (`hiddenKeys`) are excluded (anchors & non-hideable core columns stay visible).
  *    - Pinned columns (`pinnedKeys`, always including anchors) are moved to the LEFT in canonical order.
- * 3. Responsive 65% Freeze Guard:
- *    - If total width of pinned columns exceeds `containerWidth * 0.65`, automatically fall back to freezing
- *      ONLY the base anchor columns (`status`, `os`, `name`, or just `name` on ultra-narrow `<420px` screens)
- *      so the right scrollable area is never choked out!
+ * 3. Both frozen edges share a 60% budget and leave at least 160px scrollable.
  */
 export function resolveTableLayout({
   detailMode = false,
   rowDensity = 'single',
   allServers = [],
   sysConfig = {},
-  showHomeSparklines = true,
   isLoggedIn = false,
   adminMode = false,
   batchMode = false,
@@ -447,8 +445,8 @@ export function resolveTableLayout({
   containerWidth = 1440
 } = {}) {
   const showTraffic = sysConfig?.show_tf !== false
-  const showLatency = sysConfig?.show_three_net_details === true && showHomeSparklines
-  const showBilling = sysConfig?.show_price !== false || sysConfig?.show_expire !== false || isLoggedIn
+  const showLatency = sysConfig?.show_three_net_details === true
+  const showBilling = sysConfig?.show_price !== false || sysConfig?.show_expire !== false
   const pinnedSet = new Set([...BASE_ANCHOR_COLUMNS, ...(Array.isArray(pinnedKeys) ? pinnedKeys : [])])
   const hiddenSet = new Set(Array.isArray(hiddenKeys) ? hiddenKeys : [])
   const isMulti = detailMode && rowDensity === 'multi'
@@ -459,7 +457,7 @@ export function resolveTableLayout({
     if (col.requiresAdminMode && !adminMode) return false
     if (col.requiresLogin && !isLoggedIn && !adminMode) return false
     if (col.requiresTrafficConfig && !showTraffic) return false
-    if (col.requiresLatencyConfig && !showLatency) return false
+    if ((col.requiresLatencyConfig || col.probeKey) && !showLatency) return false
     if (col.requiresBillingConfig && !showBilling) return false
     if (!detailMode && col.group === 'extended') return false
     if (isMulti && col.singleOnly) return false
@@ -519,7 +517,12 @@ export function resolveTableLayout({
     rightStickyWidth = 44
     widths.set('actions', 44)
   }
-  if (excess() > 0) left = []
+  if (excess() > 0) {
+    left = []
+    // Once unpinned, the name is scrollable and can use its original width.
+    const name = ordered.find(c => c.key === 'name')
+    if (name) widths.set('name', resolvedWidth(name))
+  }
   if (excess() > 0) rightStickyWidth = 0
   const effectiveStickyKeys = new Set(left.map(c => c.key))
 

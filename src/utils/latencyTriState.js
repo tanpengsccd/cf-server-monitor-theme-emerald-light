@@ -14,27 +14,52 @@ export const PROBE_DEFS = Object.freeze([
 
 export const THREE_NET_KEYS = Object.freeze(['ct', 'cu', 'cm', 'bd'])
 
-/**
- * Strictly normalize ping/loss tri-state per theme-ai-prompt.md Section 4:
- * - `false` / `'false'` / `undefined` => { state: 'disabled' } (do NOT render or plot as 0)
- * - `null` => { state: 'timeout' } (render "Timeout/超时" and KEEP visible in legend)
- * - finite number (including `0`, e.g., 0% loss or 0ms) => { state: 'ok', value }
- */
+const empty = () => ({ state: 'disabled', value: null })
+const timeout = () => ({ state: 'timeout', value: null })
+const valid = value => ({ state: 'ok', value })
+
 export function normalizeProbeValue(raw) {
-  if (raw === false || raw === 'false' || raw === undefined) {
-    return { state: 'disabled', value: null }
-  }
-  if (raw === null) {
-    return { state: 'timeout', value: null }
-  }
-  if (raw === '') {
-    return { state: 'disabled', value: null }
-  }
-  const num = Number(raw)
-  if (!Number.isFinite(num)) {
-    return { state: 'disabled', value: null }
-  }
-  return { state: 'ok', value: num }
+  if (raw === null || raw === 'timeout') return timeout()
+  if (typeof raw !== 'number' && typeof raw !== 'string') return empty()
+  const value = Number(raw)
+  return String(raw).trim() && Number.isFinite(value) && value >= 0 ? valid(value) : empty()
+}
+
+// Interpret the pair together. A null loss is never evidence of a timeout.
+export function classifyProbe(rawPing, rawLoss, explicitTimeout = false) {
+  let ping = normalizeProbeValue(rawPing)
+  let loss = normalizeProbeValue(rawLoss)
+  if (loss.state !== 'ok' || loss.value > 100) loss = empty()
+  if (explicitTimeout || rawPing === 'timeout' ||
+      (rawPing === null && (rawLoss === undefined || loss.value === 100))) ping = timeout()
+  else if (!ping.value) ping = empty()
+  if (rawPing === false || rawPing === 'false') loss = empty()
+  const tone = ping.state === 'timeout' || ping.value >= PING.CRITICAL_THRESHOLD || loss.value >= 5
+    ? 'danger' : ping.value >= PING.WARNING_THRESHOLD || loss.value >= 2
+      ? 'warn' : ping.state === 'ok' || loss.state === 'ok' ? 'ok' : 'neutral'
+  return { ping, loss, tone }
+}
+
+export function probeAt(server, key) {
+  return classifyProbe(server?.[`ping_${key}`], server?.[`loss_${key}`], server?.[`timeout_${key}`] === true)
+}
+
+export const probePriority = p => p.ping.state === 'timeout' ? 3 : p.tone === 'danger' ? 2 : p.tone === 'warn' ? 1 : 0
+
+export function summaryProbes(probes, limit = 3) {
+  // Reserve slots for faults first, then restore stable carrier order.
+  const selected = [...probes].sort((a, b) => probePriority(b) - probePriority(a)).slice(0, limit)
+  return probes.filter(p => selected.includes(p))
+}
+
+export function pingLabel(ping, timeoutLabel) {
+  if (ping.state === 'timeout') return timeoutLabel
+  if (ping.state !== 'ok') return '—'
+  return ping.value < 1 ? '<1ms' : Math.round(ping.value) + 'ms'
+}
+
+export function lossLabel(loss) {
+  return loss.state === 'ok' ? Number(loss.value.toFixed(2)) + '%' : '—'
 }
 
 export function resolveProbeLabel(def, nameConfig = {}) {
@@ -55,9 +80,9 @@ export function extractActiveProbes(server, nameConfig = {}, { onlyThreeNet = fa
   const result = []
 
   for (const def of defs) {
-    const ping = normalizeProbeValue(server[def.pingField])
-    const loss = normalizeProbeValue(server[def.lossField])
-    if (ping.state === 'disabled' && loss.state === 'disabled') {
+    const { ping, loss, tone } = probeAt(server, def.key)
+    const noSample = server[def.pingField] === null && server[def.lossField] === null
+    if (!noSample && ping.state === 'disabled' && loss.state === 'disabled') {
       continue
     }
     result.push({
@@ -65,45 +90,23 @@ export function extractActiveProbes(server, nameConfig = {}, { onlyThreeNet = fa
       label: resolveProbeLabel(def, nameConfig),
       color: def.color,
       ping,
+      tone,
       loss
     })
   }
   return result
 }
 
-/**
- * Latency text color ladder:
- * - Timeout ONLY -> Red (rose)
- * - <= 50ms      -> Emerald green
- * - 51-100ms     -> Lime (green -> yellow-green transition)
- * - 101-160ms    -> Yellow / Gold (yellow-green -> orange transition)
- * - > 160ms      -> Orange (never red for reachable latency)
- */
-export function getLatencyToneClass(pingNorm) {
-  if (!pingNorm || pingNorm.state === 'disabled') return 'text-muted-foreground'
-  if (pingNorm.state === 'timeout') return 'text-rose-600 dark:text-rose-400'
-  if (pingNorm.value <= PING.EXCELLENT_THRESHOLD) return 'text-emerald-600 dark:text-emerald-400'
-  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'text-lime-600 dark:text-lime-400'
-  if (pingNorm.value <= PING.MODERATE_THRESHOLD) return 'text-yellow-600 dark:text-yellow-300'
-  return 'text-orange-600 dark:text-orange-400'
+export function getLatencyToneClass(ping) {
+  if (ping.state === 'disabled') return 'text-muted-foreground'
+  if (ping.state === 'timeout' || ping.value >= PING.CRITICAL_THRESHOLD) return 'text-[var(--cf-danger-text)]'
+  return ping.value >= PING.WARNING_THRESHOLD ? 'text-[var(--cf-warn-text)]' : 'text-[var(--cf-ok-text)]'
 }
 
-export function getLatencyBarClass(pingNorm) {
-  if (!pingNorm || pingNorm.state === 'disabled') return 'bg-muted/60'
-  if (pingNorm.state === 'timeout') return 'bg-rose-500'
-  if (pingNorm.value <= PING.EXCELLENT_THRESHOLD) return 'bg-emerald-500'
-  if (pingNorm.value <= PING.GOOD_THRESHOLD) return 'bg-lime-500'
-  if (pingNorm.value <= PING.MODERATE_THRESHOLD) return 'bg-yellow-400'
-  return 'bg-orange-500'
-}
-
-export function getLossBarClass(lossNorm) {
-  if (!lossNorm || lossNorm.state === 'disabled') return 'bg-muted/60'
-  if (lossNorm.state === 'timeout') return 'bg-rose-500'
-  if (lossNorm.value <= 0) return 'bg-emerald-500'
-  if (lossNorm.value <= 2) return 'bg-lime-500'
-  if (lossNorm.value <= 5) return 'bg-yellow-400'
-  return 'bg-orange-500'
+export function getLatencyBarClass(ping) {
+  if (ping.state === 'disabled') return 'bg-muted'
+  if (ping.state === 'timeout' || ping.value >= PING.CRITICAL_THRESHOLD) return 'bg-[var(--cf-danger-border)]'
+  return ping.value >= PING.WARNING_THRESHOLD ? 'bg-[var(--cf-warn-border)]' : 'bg-[var(--cf-ok-border)]'
 }
 
 /**
@@ -121,8 +124,7 @@ export function extractHistoryProbeSeries(rows, nameConfig = {}) {
     const lossPoints = []
 
     for (const row of safeRows) {
-      const p = normalizeProbeValue(row?.[def.pingField])
-      const l = normalizeProbeValue(row?.[def.lossField])
+      const { ping: p, loss: l } = probeAt(row, def.key)
       if (p.state !== 'disabled') seenPing = true
       if (l.state !== 'disabled') seenLoss = true
       pingPoints.push(p.state === 'ok' ? p.value : null)
@@ -133,7 +135,7 @@ export function extractHistoryProbeSeries(rows, nameConfig = {}) {
       const validPings = pingPoints.filter(v => v !== null)
       const validLosses = lossPoints.filter(v => v !== null)
       const timeoutCount = safeRows.reduce((acc, row) => {
-        return acc + (normalizeProbeValue(row?.[def.pingField]).state === 'timeout' ? 1 : 0)
+        return acc + (probeAt(row, def.key).ping.state === 'timeout' ? 1 : 0)
       }, 0)
 
       active.push({
@@ -160,113 +162,39 @@ const WINDOW_DURATION_MS = Object.freeze({
   '2h': 120 * 60 * 1000
 })
 
-/**
- * Pure client-side per-carrier latency & loss summary for homepage 3-net columns.
- * Zero extra REST/D1 calls: strictly filters & aggregates `server.ping` / `server.loss`
- * (the 2h window from `/api/servers` plus live WS ticks) and live `ping_<key>` / `loss_<key>`.
- */
-export function computeCarrierWindowSummary(server, carrierKey, windowKey = 'now', nowMs = Date.now()) {
-  const livePing = normalizeProbeValue(server?.[`ping_${carrierKey}`])
-  const liveLoss = normalizeProbeValue(server?.[`loss_${carrierKey}`])
-  const rawPingWindow = Array.isArray(server?.ping) ? server.ping : []
-  const rawLossWindow = Array.isArray(server?.loss) ? server.loss : []
-
-  const durationMs = WINDOW_DURATION_MS[windowKey] || 0
-  const cutoff = durationMs > 0 ? nowMs - durationMs : 0
-
-  const filterByCutoff = (arr) => {
-    if (!durationMs) return arr
-    return arr.filter((pt) => {
-      const ts = normalizeTimestamp(pt?.ts ?? pt?.timestamp, 0)
-      return ts > 0 && ts >= cutoff
-    })
-  }
-
-  const scopedPingPts = filterByCutoff(rawPingWindow)
-  const scopedLossPts = filterByCutoff(rawLossWindow)
-
-  // Check if carrier has ANY non-disabled data across live fields or the entire 2h window
-  const hasAnyWindowSignal = rawPingWindow.some(pt => normalizeProbeValue(pt?.[carrierKey]).state !== 'disabled')
-    || rawLossWindow.some(pt => normalizeProbeValue(pt?.[carrierKey]).state !== 'disabled')
-  const active = livePing.state !== 'disabled' || liveLoss.state !== 'disabled' || hasAnyWindowSignal
-
-  if (!active) {
-    return {
-      active: false,
-      windowKey,
-      headline: { state: 'disabled', value: null },
-      loss: { state: 'disabled', value: null },
-      minPing: null,
-      maxPing: null,
-      timeoutCount: 0,
-      sampleCount: 0,
-      bars: []
+// Join by bucket timestamp, never by array position. Live values stay independent.
+export function computeCarrierWindowSummary(server, key, windowKey = 'now', now = Date.now()) {
+  const live = probeAt(server, key)
+  const buckets = new Map()
+  const cutoff = now - (WINDOW_DURATION_MS[windowKey] || WINDOW_DURATION_MS['2h'])
+  for (const field of ['ping', 'loss']) {
+    for (const point of Array.isArray(server?.[field]) ? server[field] : []) {
+      const ts = normalizeTimestamp(point?.ts ?? point?.timestamp)
+      if (!ts || ts < cutoff || ts > now) continue
+      const bucket = buckets.get(ts) || { ts }
+      if (Object.hasOwn(point, key)) bucket[field] = point[key]
+      buckets.set(ts, bucket)
     }
   }
-
-  const pingNorms = scopedPingPts.map((pt, idx) => ({
-    key: `${pt?.ts ?? idx}-${idx}`,
-    norm: normalizeProbeValue(pt?.[carrierKey])
-  }))
-  const lossNorms = scopedLossPts.map(pt => normalizeProbeValue(pt?.[carrierKey]))
-
-  const validPings = pingNorms.filter(p => p.norm.state === 'ok').map(p => p.norm.value)
-  const timeoutCount = pingNorms.filter(p => p.norm.state === 'timeout').length
-  const sampleCount = validPings.length + timeoutCount
-  const validLosses = lossNorms.filter(l => l.state === 'ok').map(l => l.value)
-  const lossHasTimeout = lossNorms.some(l => l.state === 'timeout')
-
-  const rawBars = pingNorms.slice(-14).map(({ key, norm }) => {
-    if (norm.state === 'timeout') {
-      return { key, norm, heightPct: 100 }
-    }
-    if (norm.state === 'ok') {
-      return {
-        key,
-        norm,
-        heightPct: Math.max(22, Math.min(100, Math.round((norm.value / 260) * 100)))
-      }
-    }
-    return { key, norm, heightPct: 18 }
-  })
-  const bars = rawBars.some(b => b.norm.state !== 'disabled') ? rawBars : []
-
-  let headline
-  let loss
-  if (windowKey === 'now' || scopedPingPts.length === 0) {
-    headline = livePing
-    loss = liveLoss
-  } else {
-    if (validPings.length > 0) {
-      const avg = validPings.reduce((a, b) => a + b, 0) / validPings.length
-      headline = { state: 'ok', value: avg }
-    } else if (timeoutCount > 0) {
-      headline = { state: 'timeout', value: null }
-    } else {
-      headline = livePing
-    }
-
-    if (validLosses.length > 0) {
-      const avgL = validLosses.reduce((a, b) => a + b, 0) / validLosses.length
-      loss = { state: 'ok', value: avgL }
-    } else if (lossHasTimeout) {
-      loss = { state: 'timeout', value: null }
-    } else {
-      loss = liveLoss
-    }
-  }
-
+  const points = [...buckets.values()].sort((a, b) => a.ts - b.ts)
+    .map(p => ({ ts: p.ts, ...classifyProbe(p.ping, p.loss) }))
+  const samples = points.filter(p => p.ping.state !== 'disabled')
+  const rtts = samples.filter(p => p.ping.state === 'ok').map(p => p.ping.value)
+  const losses = points.filter(p => p.loss.state === 'ok').map(p => p.loss.value)
+  const timeoutCount = samples.length - rtts.length
+  const mean = values => values.length ? valid(values.reduce((sum, n) => sum + n, 0) / values.length) : empty()
+  const history = windowKey !== 'now'
+  const bars = samples.length ? points.slice(-14).map(({ ts, ping }) => ({
+    key: ts, norm: ping, heightPct: ping.state === 'timeout' ? 100 : Math.max(18, Math.min(100, ping.value / 2.6))
+  })) : []
   return {
-    active: true,
-    windowKey,
-    headline,
-    loss,
-    livePing,
-    liveLoss,
-    minPing: validPings.length > 0 ? Math.min(...validPings) : null,
-    maxPing: validPings.length > 0 ? Math.max(...validPings) : null,
-    timeoutCount,
-    sampleCount,
-    bars
+    active: live.tone !== 'neutral' || !!(samples.length || losses.length),
+    windowKey, livePing: live.ping, liveLoss: live.loss, tone: live.tone,
+    headline: history ? (!rtts.length && timeoutCount ? timeout() : mean(rtts)) : live.ping,
+    loss: history ? mean(losses) : live.loss,
+    minPing: rtts.length ? Math.min(...rtts) : null,
+    maxPing: rtts.length ? Math.max(...rtts) : null,
+    timeoutCount, sampleCount: samples.length, bars,
+    coverageMinutes: samples.length ? Math.round((samples.at(-1).ts - samples[0].ts) / 60000) : 0
   }
 }

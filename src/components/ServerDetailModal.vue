@@ -20,7 +20,7 @@ const props = defineProps({
 const emit = defineEmits(['update:open', 'edit-node'])
 const router = useRouter()
 
-const online = computed(() => props.server ? isServerOnline(props.server) : false)
+const online = computed(() => props.server?._metrics?.online ?? isServerOnline(props.server))
 const editUrl = computed(() =>
   props.server && props.isLoggedIn
     ? buildAdminEntryUrl({ editServerId: props.server.id, apiIndex: props.server.apiIndex || 0 })
@@ -57,7 +57,7 @@ const openFullDetailPage = () => {
     <template #header-prefix>
       <span
         class="inline-block size-2.5 shrink-0 rounded-full"
-        :class="online ? 'bg-emerald-500' : 'bg-rose-500'"
+        :class="server?._metrics?.state === 'unreported' ? 'bg-slate-500' : online ? 'bg-emerald-500' : 'bg-rose-500'"
       />
     </template>
 

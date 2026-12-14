@@ -45,7 +45,7 @@ export function mergeServerSample(target, incoming, sampleTs = Date.now()) {
     if (value === undefined) continue
 
     // Never overwrite static join timestamp or backend source metadata from metric ticks
-    if (key === 'timestamp' || key === 'created_timestamp' || key === 'id' || key === 'source' || key === 'apiIndex' || key === '_key') {
+    if (key.startsWith('_') || key === 'sysConfig' || key === 'ping' || key === 'loss' || key === 'timestamp' || key === 'created_timestamp' || key === 'id' || key === 'source' || key === 'apiIndex' || key === '_key') {
       continue
     }
 
@@ -86,49 +86,51 @@ export function mergeServerSample(target, incoming, sampleTs = Date.now()) {
     }
   }
 
+  // Do not pair a new timeout with an old successful loss value.
+  for (const key of PROBE_KEYS) {
+    if (!key.startsWith('ping_') || incoming[key] === undefined) continue
+    const suffix = key.slice(5)
+    if (incoming[`loss_${suffix}`] === undefined) delete next[`loss_${suffix}`]
+    if (incoming[`timeout_${suffix}`] === undefined) delete next[`timeout_${suffix}`]
+  }
+
   const effectiveTs = normalizeTimestamp(
     incoming.last_updated ?? incoming.report_timestamp ?? incoming.timestamp ?? sampleTs,
     Date.now()
   )
+  if (incoming.is_online === undefined) delete next.is_online
+  if (incoming.is_offline === undefined) delete next.is_offline
   next.last_updated = effectiveTs
   next.report_timestamp = effectiveTs
 
   return next
 }
 
-/**
- * Append a live latency point into the server's in-memory `ping` / `loss` window arrays
- * when the sample carries any ct/cu/cm/bd probe metrics (bounded to maxPoints).
- */
+// Keep a bounded time series by replacing the current bucket instead of
+// evicting a historical bucket on each high-frequency WS update.
 export function appendLiveLatencyPoint(server, incoming, sampleTs = Date.now(), maxPoints = 20) {
-  if (!server || !incoming || typeof incoming !== 'object') return server
-
-  const hasPing = ['ping_ct', 'ping_cu', 'ping_cm', 'ping_bd'].some(k => Object.prototype.hasOwnProperty.call(incoming, k))
-  const hasLoss = ['loss_ct', 'loss_cu', 'loss_cm', 'loss_bd'].some(k => Object.prototype.hasOwnProperty.call(incoming, k))
-  if (!hasPing && !hasLoss) return server
-
-  const ts = normalizeTimestamp(incoming.last_updated ?? incoming.timestamp ?? sampleTs, Date.now())
+  if (!server || !incoming) return server
+  const ts = normalizeTimestamp(incoming.last_updated ?? incoming.timestamp ?? sampleTs)
+  const count = Math.max(1, Number(maxPoints) || 20)
+  const step = 7200000 / count
   const next = { ...server }
-
-  if (hasPing && Array.isArray(server.ping)) {
-    const point = { ts }
-    if (Object.prototype.hasOwnProperty.call(incoming, 'ping_ct')) point.ct = incoming.ping_ct
-    if (Object.prototype.hasOwnProperty.call(incoming, 'ping_cu')) point.cu = incoming.ping_cu
-    if (Object.prototype.hasOwnProperty.call(incoming, 'ping_cm')) point.cm = incoming.ping_cm
-    if (Object.prototype.hasOwnProperty.call(incoming, 'ping_bd')) point.bd = incoming.ping_bd
-    const arr = [...server.ping, point]
-    next.ping = arr.length > maxPoints ? arr.slice(arr.length - maxPoints) : arr
+  const keys = [...new Set(PROBE_KEYS.filter(k => incoming[k] !== undefined).map(k => k.slice(5)))]
+  if (!keys.length || !ts) return server
+  const first = server.ping?.[0] || server.loss?.[0]
+  const origin = normalizeTimestamp(first?.ts ?? first?.timestamp)
+  const slot = origin + Math.floor((ts - origin) / step) * step
+  for (const field of ['ping', 'loss']) {
+    const previous = Array.isArray(server[field]) ? server[field] : []
+    const points = new Map(previous.map(p => [normalizeTimestamp(p.ts ?? p.timestamp), p]))
+    const point = { ...points.get(slot), ts: slot }
+    for (const key of keys) {
+      const value = incoming[`${field}_${key}`]
+      if (value !== undefined) point[key] = value
+      else if (field === 'loss' && incoming[`ping_${key}`] !== undefined) delete point[key]
+    }
+    points.set(slot, point)
+    next[field] = [...points].filter(([time]) => time > ts - 7200000)
+      .sort(([a], [b]) => a - b).slice(-count).map(([, p]) => p)
   }
-
-  if (hasLoss && Array.isArray(server.loss)) {
-    const point = { ts }
-    if (Object.prototype.hasOwnProperty.call(incoming, 'loss_ct')) point.ct = incoming.loss_ct
-    if (Object.prototype.hasOwnProperty.call(incoming, 'loss_cu')) point.cu = incoming.loss_cu
-    if (Object.prototype.hasOwnProperty.call(incoming, 'loss_cm')) point.cm = incoming.loss_cm
-    if (Object.prototype.hasOwnProperty.call(incoming, 'loss_bd')) point.bd = incoming.loss_bd
-    const arr = [...server.loss, point]
-    next.loss = arr.length > maxPoints ? arr.slice(arr.length - maxPoints) : arr
-  }
-
   return next
 }

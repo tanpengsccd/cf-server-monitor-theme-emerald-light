@@ -24,6 +24,23 @@ import { isTruthyConfig } from './turnstile.js'
  *   6. POST /api/theme_options (logged-in theme_options write only)
  */
 
+const listConfig = new Map()
+export function displayConfig(index, single = {}) {
+  const base = cachedSiteConfigs?.[index]?.data || {}
+  const config = { ...(listConfig.get(index) || {}), ...single }
+  // Pick public keys explicitly. Never project the full account configuration.
+  for (const key of ['show_tf', 'show_price', 'show_expire', 'show_three_net_details']) {
+    config[key] = isTruthyConfig(config[key] ?? base[key] ?? false)
+  }
+  for (const key of ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4']) {
+    config[key + '_name'] ||= base[key + '_name']
+  }
+  if (Number(base.theme_options?.three_net_panel_count ?? config.three_net_panel_count ?? 3) === 0) {
+    config.show_three_net_details = false
+  }
+  return config
+}
+
 let cachedSiteConfigs = null
 let pendingConfigPromise = null
 
@@ -34,6 +51,7 @@ const historyCache = new Map()
 const historyInFlight = new Map()
 
 export const resetConfigCache = () => {
+  listConfig.clear()
   cachedSiteConfigs = null
   pendingConfigPromise = null
 }
@@ -204,6 +222,7 @@ export const fetchServersAll = async () => {
     }
 
     const data = res.data
+    listConfig.set(res.apiIndex, data.sysConfig || {})
     const ids = []
     const rawServers = Array.isArray(data.servers) ? data.servers : []
     for (const srv of rawServers) {
@@ -211,6 +230,7 @@ export const fetchServersAll = async () => {
       ids.push(String(srv.id))
       merged.servers.push({
         ...srv,
+        _adminHydrated: false,
         created_timestamp: normalizeTimestamp(srv.timestamp, 0),
         apiIndex: res.apiIndex,
         source: res.baseUrl,
@@ -281,6 +301,7 @@ export const fetchServerDetail = async (id, apiIndex = 0) => {
   }
   return {
     ...result.data,
+    sysConfig: displayConfig(apiIndex, result.data.sysConfig),
     created_timestamp: normalizeTimestamp(result.data.timestamp, 0),
     apiIndex,
     source: result.baseUrl,

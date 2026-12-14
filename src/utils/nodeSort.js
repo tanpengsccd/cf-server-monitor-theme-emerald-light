@@ -71,6 +71,7 @@ export function sortServers(servers, {
   sortKey = 'default',
   sortDir = 1,
   offlineLast = true,
+  faultsFirst = false,
   isOnlineFn = null,
   now = Date.now()
 } = {}) {
@@ -84,14 +85,18 @@ export function sortServers(servers, {
   // Pre-compute derived sort values once per item (O(N) instead of O(N log N))
   const entries = servers.map((server, index) => {
     const online = typeof isOnlineFn === 'function' ? Boolean(isOnlineFn(server, now)) : Boolean(server?.is_online)
-    const forecast = (key === 'trafficUsed' || key === 'trafficRemaining')
+    const forecast = server._metrics ? server._metrics.forecast : (key === 'trafficUsed' || key === 'trafficRemaining')
       ? computeTrafficForecast(server, now)
       : null
     return { server, index, online, forecast }
   })
 
   entries.sort((a, b) => {
-    if (offlineLast && a.online !== b.online) {
+    if (faultsFirst) {
+      const severity = (b.server._metrics?.severity || 0) - (a.server._metrics?.severity || 0)
+      if (severity) return severity
+    }
+    if (!faultsFirst && offlineLast && a.online !== b.online) {
       return a.online ? -1 : 1
     }
 
@@ -114,17 +119,17 @@ export function sortServers(servers, {
         break
       }
       case 'trafficUsed': {
-        const va = a.forecast.hasLimit ? a.forecast.usagePercent : null
-        const vb = b.forecast.hasLimit ? b.forecast.usagePercent : null
+        const va = a.forecast?.hasLimit ? a.forecast.usagePercent : null
+        const vb = b.forecast?.hasLimit ? b.forecast.usagePercent : null
         cmp = compareNullableMetric(va, vb, dir, true)
-        if (cmp === 0) {
+        if (cmp === 0 && a.forecast && b.forecast) {
           cmp = dir * (a.forecast.usedBytes - b.forecast.usedBytes)
         }
         break
       }
       case 'trafficRemaining': {
-        const va = a.forecast.hasLimit ? a.forecast.remainingBytes : null
-        const vb = b.forecast.hasLimit ? b.forecast.remainingBytes : null
+        const va = a.forecast?.hasLimit ? a.forecast.remainingBytes : null
+        const vb = b.forecast?.hasLimit ? b.forecast.remainingBytes : null
         cmp = compareNullableMetric(va, vb, dir, true)
         break
       }
@@ -149,6 +154,7 @@ export function sortServers(servers, {
     }
 
     if (cmp !== 0) return cmp
+    if (faultsFirst) return String(a.server._key).localeCompare(String(b.server._key))
     return a.index - b.index
   })
 

@@ -93,7 +93,7 @@ export function migrateView(store, prefix) {
   store.write(marker, '1')
 }
 
-export function useAdaptiveView(root, preview, embed) {
+export function useAdaptiveView(root, preview, embed, listConfig) {
   const width = ref(globalThis.innerWidth || 1024)
   const band = computed(() => layoutBand(width.value))
   const preference = ref(null)
@@ -110,7 +110,8 @@ export function useAdaptiveView(root, preview, embed) {
   }
   watch(key, load, { immediate: true, flush: 'sync' })
   const viewMode = computed({
-    get: () => resolveView(band.value, preference.value, site.value.theme, site.value.display),
+    get: () => resolveView(band.value, preference.value, site.value.theme ?? listConfig.value[0]?.theme_options?.defaultViewMode,
+      listConfig.value[0]?.display_mode ?? site.value.display),
     set(value) {
       preference.value = ['card', 'list'].includes(value) ? value : null
       viewStorage(embed.value).write(key.value, preference.value)
@@ -141,7 +142,16 @@ export function useAdaptiveView(root, preview, embed) {
   return { band, preference, viewMode }
 }
 
-const detailMode = ref(storedDetail === '1' || storedDetail === 'true')
+const detailSelected = ref(storedDetail !== null)
+const detailValue = ref(storedDetail === '1' || storedDetail === 'true')
+const detailMode = computed({
+  get: () => detailValue.value,
+  set(value) {
+    detailSelected.value = true
+    detailValue.value = value
+    writeStr(STORAGE.CLIENT_DETAIL_MODE, value ? '1' : '0')
+  }
+})
 const rowDensity = ref(storedRowDensity === 'multi' ? 'multi' : 'single')
 const pinnedColumns = ref(readJsonArray(STORAGE.CLIENT_PINNED_COLS, DEFAULT_PINNED_COLUMNS))
 const hiddenColumns = ref(readJsonArray(STORAGE.CLIENT_HIDDEN_COLS, []))
@@ -157,7 +167,6 @@ const editOpenMode = ref(
     : detectDefaultEditOpenMode()
 )
 
-watch(detailMode, val => writeStr(STORAGE.CLIENT_DETAIL_MODE, val ? '1' : '0'))
 watch(rowDensity, val => writeStr(STORAGE.CLIENT_ROW_DENSITY, val))
 watch(pinnedColumns, val => writeStr(STORAGE.CLIENT_PINNED_COLS, JSON.stringify(val)), { deep: true })
 watch(hiddenColumns, val => writeStr(STORAGE.CLIENT_HIDDEN_COLS, JSON.stringify(val)), { deep: true })
@@ -172,8 +181,8 @@ watch(editOpenMode, val => writeStr(STORAGE.CLIENT_EDIT_OPEN_MODE, val))
 export function applyServerClientDefaults(themeOptions, display, alias) {
   site.value = { theme: themeOptions?.defaultViewMode, display, alias }
   if (!themeOptions) return
-  if (storedDetail === null && typeof themeOptions.defaultDetailMode === 'boolean') {
-    detailMode.value = themeOptions.defaultDetailMode
+  if (!detailSelected.value && typeof themeOptions.defaultDetailMode === 'boolean') {
+    detailValue.value = themeOptions.defaultDetailMode
   }
   if (storedOfflineLast === null && typeof themeOptions.offlineNodesLast === 'boolean') {
     offlineLast.value = themeOptions.offlineNodesLast
@@ -272,6 +281,7 @@ export function useClientPreferences() {
 
   return {
     detailMode,
+    detailSelected,
     rowDensity,
     pinnedColumns,
     hiddenColumns,

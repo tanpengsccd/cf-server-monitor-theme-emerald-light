@@ -121,7 +121,7 @@ const regionPoints = computed(() => {
     if (!code) continue
     const coord = getRegionCoord(code)
     if (!coord) continue
-    const online = isServerOnline(srv, now)
+    const online = srv._metrics?.online ?? isServerOnline(srv, now)
     const flagCode = getFlagRegionCode(code)
     const item = byCode.get(code) || {
       code,
@@ -134,7 +134,7 @@ const regionPoints = computed(() => {
     }
     item.total += 1
     if (online) item.online += 1
-    else item.offline += 1
+    else if (srv._metrics?.state !== 'unreported') item.offline += 1
     byCode.set(code, item)
   }
   return Array.from(byCode.values()).sort((a, b) => b.total - a.total || a.code.localeCompare(b.code))

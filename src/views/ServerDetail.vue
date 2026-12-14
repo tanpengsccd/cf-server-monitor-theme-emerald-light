@@ -9,7 +9,9 @@ import { usePerformanceSettings } from '../composables/usePerformanceSettings.js
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
 import { createLiveSocket, fetchServerDetail, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl } from '../utils/config.js'
-import { t } from '../utils/i18n.js'
+import { currentLang, t } from '../utils/i18n.js'
+import { nodeMetrics } from '../utils/metricCatalog.js'
+import { TIME } from '../utils/constants.js'
 import { mergeServerSample } from '../utils/sampleMerge.js'
 import { openUrlInNewTab, shouldOpenEditInNewTab } from '../utils/viewport.js'
 
@@ -50,14 +52,22 @@ const apiIndex = computed(() => {
   return Number.isInteger(n) && n >= 0 ? n : 0
 })
 
-const mergedSysConfig = computed(() => ({
-  show_price: true,
-  show_expire: true,
-  show_tf: true,
-  show_three_net_details: true,
-  ...(server.value?.sysConfig || {}),
-  ...(appState.probeNameConfig.value || {})
+const mergedSysConfig = computed(() => server.value?.sysConfig || {})
+
+const observedAt = ref(Date.now())
+const observedServer = computed(() => server.value && ({
+  ...server.value,
+  _metrics: nodeMetrics(server.value, mergedSysConfig.value, observedAt.value, currentLang.value)
 }))
+let boundaryTimer
+const observeReport = () => {
+  clearTimeout(boundaryTimer)
+  observedAt.value = Date.now()
+  const metrics = observedServer.value?._metrics
+  if (!destroyed && metrics?.online && socket?.isConnected) {
+    boundaryTimer = setTimeout(observeReport, Math.max(1, metrics.report + TIME.ONLINE_THRESHOLD_MS - observedAt.value))
+  }
+}
 
 const editUrl = computed(() =>
   server.value && appState.isLoggedIn.value
@@ -97,6 +107,7 @@ const handleServerSaved = async () => {
 }
 
 const closeSocket = () => {
+  clearTimeout(boundaryTimer)
   if (flushTimer) {
     clearTimeout(flushTimer)
     flushTimer = null
@@ -112,6 +123,7 @@ const flushSample = () => {
   flushTimer = null
   if (!pendingSample || !server.value || destroyed) return
   server.value = mergeServerSample(server.value, pendingSample.metrics, pendingSample.ts)
+  observeReport()
   pendingSample = null
 }
 
@@ -127,7 +139,7 @@ const connectDetailSocket = () => {
       onBatchSample: ({ serverId: incomingId, ts, metrics }) => {
         if (String(incomingId) !== serverId.value) return
         pendingSample = pendingSample
-          ? { ts, metrics: { ...pendingSample.metrics, ...metrics } }
+          ? { ts, metrics: mergeServerSample(pendingSample.metrics, metrics, ts) }
           : { ts, metrics: { ...metrics } }
         if (!flushTimer) {
           const delay = Math.max(1000, Number(perf.renderThrottleMs) || 1000)
@@ -135,6 +147,8 @@ const connectDetailSocket = () => {
         }
       },
       onStatus: ({ connected, reason }) => {
+        if (connected) observeReport()
+        else clearTimeout(boundaryTimer)
         appState.setWsStatus(connected ? 'connected' : (reason === 'reconnecting' ? 'reconnecting' : 'disconnected'))
       },
       onTimeout: () => {
@@ -155,6 +169,7 @@ const loadServer = async ({ initial = false } = {}) => {
     const data = await fetchServerDetail(serverId.value, apiIndex.value)
     if (destroyed) return
     server.value = data
+    observedAt.value = Date.now()
     loading.value = false
     appState?.notifyEmbedReady?.({
       serverId: data?.id || serverId.value,
@@ -214,7 +229,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
+  <main class="cf-detail mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
     <!-- Top Back + Title + Edit bar (hidden in embed=1 mode; on <640px mobile, Back & Edit share row 1 and long node title gets full-width row 2) -->
     <div v-if="!embedMode" class="flex flex-wrap items-center justify-between gap-2">
       <button
@@ -232,7 +247,7 @@ onBeforeUnmount(() => {
       >
         <span
           class="inline-block size-2.5 shrink-0 rounded-full"
-          :class="isServerOnline(server) ? 'bg-emerald-500' : 'bg-rose-500'"
+          :data-tone="observedServer._metrics.tone" style="background: var(--t-line)"
         />
         <h1 class="min-w-0 break-words text-base font-bold leading-snug text-foreground">{{ server.name }}</h1>
       </div>
@@ -271,7 +286,7 @@ onBeforeUnmount(() => {
 
     <ServerDetailContent
       v-else-if="server"
-      :server="server"
+      :server="observedServer"
       :sys-config="mergedSysConfig"
       :is-logged-in="appState.isLoggedIn.value"
     />

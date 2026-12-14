@@ -59,12 +59,17 @@ export function hostActivation() {
     pointermove: check,
     pointercancel() { moved = true },
     clickCapture(e) {
-      if (!e.detail || !e.target.closest('[data-host]')) return
+      if (!e.detail) return
       check(e)
       if (moved) {
         e.preventDefault()
         e.stopPropagation()
+        return
       }
+      // Only genuine non-interactive space delegates to the native host button.
+      if (e.target.closest('button,a,input,select,label,summary,details,[role="separator"]')) return
+      if (window.getSelection()?.isCollapsed === false) return
+      e.currentTarget.querySelector('[data-host]:not(:disabled)')?.click()
     }
   }
 }

@@ -7,7 +7,7 @@ import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js
 import { DEFAULT_HISTORY_HOURS } from '../utils/constants.js'
 import { formatAgentVersion, formatBytes, formatMb, formatSpeed, getUsageTone, hasValidDiskIo, parseGpuInfo, parseLoadAvg } from '../utils/format.js'
 import { currentLang, t } from '../utils/i18n.js'
-import { extractActiveProbes, getLatencyToneClass } from '../utils/latencyTriState.js'
+import { extractActiveProbes, pingLabel, lossLabel } from '../utils/latencyTriState.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
 import { computeExpireSummary, copyTextToClipboard, formatServerPrice, getServerIpInfo, parseTags } from '../utils/server.js'
@@ -95,7 +95,7 @@ watch(
   { immediate: true }
 )
 
-const online = computed(() => isServerOnline(props.server))
+const online = computed(() => props.server._metrics?.online ?? isServerOnline(props.server))
 const cpuPct = computed(() => Math.max(0, Math.min(100, Number(props.server.cpu) || 0)))
 const load = computed(() => parseLoadAvg(props.server.load_avg))
 const ramPct = computed(() => {
@@ -106,16 +106,16 @@ const diskPct = computed(() => {
   const total = Number(props.server.disk_total) || 0
   return total > 0 ? Math.min(100, ((Number(props.server.disk_used) || 0) / total) * 100) : 0
 })
-const forecast = computed(() => computeTrafficForecast(props.server))
+const forecast = computed(() => computeTrafficForecast(props.server, props.server._metrics?.now))
 const activeProbes = computed(() => extractActiveProbes(props.server, props.sysConfig))
 const gpus = computed(() => parseGpuInfo(props.server?.gpu_info))
 const hasDiskIo = computed(() => hasValidDiskIo(props.server?.disk))
 const flagCode = computed(() => getFlagRegionCode(props.server.region))
 const flagUrl = computed(() => flagCode.value ? getBackendStaticAssetUrl(`flags/${flagCode.value}.svg`, props.server.apiIndex || 0) : '')
 const osUrl = computed(() => getBackendStaticAssetUrl(getOSIconPath(props.server.os), props.server.apiIndex || 0))
-const canShowPrice = computed(() => props.sysConfig?.show_price !== false || props.isLoggedIn)
+const canShowPrice = computed(() => props.sysConfig?.show_price === true)
 const priceText = computed(() => canShowPrice.value ? formatServerPrice(props.server, currentLang.value) : '')
-const expireInfo = computed(() => props.sysConfig?.show_expire !== false ? computeExpireSummary(props.server.expire_date, currentLang.value) : { configured: false })
+const expireInfo = computed(() => props.sysConfig?.show_expire === true ? computeExpireSummary(props.server.expire_date, currentLang.value, props.server._metrics?.now) : { configured: false })
 const tags = computed(() => parseTags(props.server.tags))
 const ipInfo = computed(() => getServerIpInfo(props.server))
 const agentVersionLabel = computed(() => formatAgentVersion(props.server?.agent_version))
@@ -176,36 +176,34 @@ const handleCopyIp = async (ip) => {
         <div class="emerald-surface space-y-1.5 rounded-xl border border-border/70 p-3">
           <div class="flex items-center justify-between text-xs text-muted-foreground">
             <span>{{ t('colRate') }}</span>
-            <span class="text-[11px] font-medium" :class="online ? 'text-emerald-500' : 'text-rose-500'">
-              {{ online ? t('online') : t('offline') }}
+            <span class="cf-status text-xs font-medium" :data-tone="server._metrics?.tone">
+              {{ t(server._metrics?.state || (online ? 'online' : 'offline')) }}
             </span>
           </div>
           <div class="flex items-center justify-between text-xs font-semibold">
-            <span class="text-emerald-600 dark:text-emerald-400">↑ {{ formatSpeed(server.net_out_speed) }}</span>
-            <span class="text-sky-600 dark:text-sky-400">↓ {{ formatSpeed(server.net_in_speed) }}</span>
+            <span class="text-emerald-600 dark:text-emerald-400">↑ {{ online ? formatSpeed(server.net_out_speed) : '—' }}</span>
+            <span class="text-sky-600 dark:text-sky-400">↓ {{ online ? formatSpeed(server.net_in_speed) : '—' }}</span>
           </div>
           <div class="text-[11px] text-muted-foreground">
-            TCP {{ server.tcp_conn || 0 }} · UDP {{ server.udp_conn || 0 }} · P {{ server.processes || 0 }}
+            TCP {{ server.tcp_conn ?? '—' }} · UDP {{ server.udp_conn ?? '—' }} · P {{ server.processes ?? '—' }}
           </div>
         </div>
       </div>
 
       <!-- Traffic Forecast Panel -->
-      <div v-if="sysConfig.show_tf !== false" class="emerald-surface rounded-xl border border-border/70 p-3.5">
+      <div v-if="sysConfig.show_tf === true" class="emerald-surface rounded-xl border border-border/70 p-3.5">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 text-xs font-semibold">
             <Icon icon="tabler:chart-pie" width="15" height="15" class="text-emerald-500" />
             <span>{{ t('specTraffic') }}</span>
           </div>
           <span
-            class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-            :class="forecast.status === 'danger' || forecast.status === 'exhausted'
-              ? 'bg-rose-500/15 text-rose-500'
-              : forecast.status === 'warn'
-                ? 'bg-amber-500/15 text-amber-500'
-                : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'"
+            class="cf-status text-xs font-semibold"
+            :data-tone="forecast.status === 'exhausted' ? 'danger' : forecast.status === 'unlimited' ? 'neutral' : forecast.status"
           >
+            <span v-if="forecast.hasLimit">{{ forecast.usagePercent.toFixed(1) }}% · </span>
             <template v-if="!forecast.hasLimit">{{ t('trafficUnlimited') }}</template>
+            <template v-else-if="forecast.overageBytes">{{ t('quotaOver') }} +{{ formatBytes(forecast.overageBytes) }}</template>
             <template v-else-if="forecast.status === 'exhausted'">{{ t('trafficExhausted') }}</template>
             <template v-else-if="forecast.willExceedBeforeReset">
               {{ formatEstimatedDays(forecast.estimatedUsableDays, currentLang) }} · {{ t('trafficWillExceed') }}
@@ -286,7 +284,7 @@ const handleCopyIp = async (ip) => {
             <span class="flex flex-wrap items-center gap-1.5 font-medium">
               <img v-if="flagUrl" :src="flagUrl" :alt="server.region" class="size-3.5 rounded-[2px]">
               <span>{{ getRegionDisplayName(server.region, currentLang) || '--' }}</span>
-              <template v-if="ipInfo.hasRealIp">
+              <template v-if="isLoggedIn && ipInfo.hasRealIp">
                 <button
                   v-if="ipInfo.ipv4"
                   type="button"
@@ -317,11 +315,11 @@ const handleCopyIp = async (ip) => {
 
             <span class="text-muted-foreground">{{ t('uptime') }} / {{ t('joinDate') }}</span>
             <span class="font-medium">
-              {{ formatUptime(server.boot_time, currentLang) }} · {{ formatShortDate(server.created_timestamp || server.timestamp) }}
+              {{ formatUptime(server.boot_time, currentLang, server._metrics?.now) }} · {{ formatShortDate(server.created_timestamp || server.timestamp) }}
             </span>
 
             <template v-if="priceText || expireInfo.configured">
-              <span class="text-muted-foreground">{{ t('price') }} / {{ t('expire') }}</span>
+              <span class="text-muted-foreground">{{ [priceText && t('price'), expireInfo.configured && t('expire')].filter(Boolean).join(' / ') }}</span>
               <span class="font-medium">{{ [priceText, expireInfo.configured ? `${expireInfo.date} (${expireInfo.label})` : ''].filter(Boolean).join(' · ') }}</span>
             </template>
 
@@ -336,7 +334,7 @@ const handleCopyIp = async (ip) => {
 
         <div class="emerald-surface space-y-3 rounded-xl border border-border/70 p-3.5 text-xs">
           <!-- Active Probes -->
-          <div>
+          <div v-if="sysConfig.show_three_net_details">
             <div class="mb-2 flex items-center gap-1.5 font-semibold">
               <Icon icon="tabler:radar-2" width="15" height="15" class="text-emerald-500" />
               <span>{{ t('specPing') }}</span>
@@ -345,16 +343,8 @@ const handleCopyIp = async (ip) => {
               <div
                 v-for="p in activeProbes"
                 :key="p.key"
-                class="flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/35 px-2 py-1"
-              >
-                <span class="size-2 rounded-full" :style="{ backgroundColor: p.color }" />
-                <span class="font-medium">{{ p.label }}</span>
-                <span class="font-semibold" :class="getLatencyToneClass(p.ping)">
-                  {{ p.ping.state === 'timeout' ? t('timeout') : p.ping.state === 'ok' ? `${Math.round(p.ping.value)}ms` : '--' }}
-                </span>
-                <span v-if="p.loss.state !== 'disabled'" class="text-[10px] text-muted-foreground">
-                  ({{ p.loss.state === 'timeout' ? t('timeout') : `${Number(p.loss.value).toFixed(p.loss.value === 0 ? 0 : 1)}%` }})
-                </span>
+                class="cf-cell px-2 py-1" :data-tone="p.tone">
+                {{ p.label }} {{ pingLabel(p.ping, t('timeout')) }} · {{ lossLabel(p.loss) }}
               </div>
             </div>
             <div v-else class="text-muted-foreground">--</div>
@@ -450,7 +440,7 @@ const handleCopyIp = async (ip) => {
 
     <template v-else>
       <LoadCharts v-if="!pingOnly" :server="server" :rows="historyRows" :hours="selectedHours" />
-      <PingLossChart :rows="historyRows" :sys-config="sysConfig" :hours="selectedHours" />
+      <PingLossChart v-if="sysConfig.show_three_net_details" :rows="historyRows" :sys-config="sysConfig" :hours="selectedHours" />
     </template>
   </div>
 </template>

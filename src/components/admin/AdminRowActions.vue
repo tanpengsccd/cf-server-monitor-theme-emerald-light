@@ -4,7 +4,7 @@ import { t } from '../../utils/i18n.js'
 
 const props = defineProps({ server: { type: Object, required: true }, busy: Boolean })
 const emit = defineEmits(['action'])
-const protocol = computed(() => props.server.protocol_status || props.server)
+const protocol = computed(() => ({ ...props.server, ...props.server.protocol_status }))
 const fields = computed(() => [
   [t('modeConfigured'), protocol.value.configured_mode ?? props.server.connection_mode],
   [t('modeEffective'), protocol.value.effective_mode],

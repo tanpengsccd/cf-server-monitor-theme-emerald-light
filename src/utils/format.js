@@ -94,9 +94,10 @@ export function hasValidDiskIo(disk) {
 }
 
 export function getUsageTone(percent) {
-  const p = Number(percent) || 0
-  if (p >= 90) return 'danger'
-  if (p >= 75) return 'warning'
+  if (percent == null || percent === '' || !Number.isFinite(Number(percent))) return 'neutral'
+  const p = Number(percent)
+  if (p >= 95) return 'danger'
+  if (p >= 80) return 'warn'
   return 'ok'
 }
 

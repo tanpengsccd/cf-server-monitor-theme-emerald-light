@@ -2,6 +2,10 @@
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FleetConnection from '../components/FleetConnection.vue'
+import { sources, clock as nowTick, connectedCount, retryFleet, observeSource, sourceClock } from '../composables/useFleetConnection.js'
+import { nodeMetrics } from '../utils/metricCatalog.js'
+import { TIME } from '../utils/constants.js'
 import ColumnManagerPopover from '../components/ColumnManagerPopover.vue'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import NodeCard from '../components/NodeCard.vue'
@@ -15,8 +19,8 @@ import { useAdaptiveView, useClientPreferences } from '../composables/useClientP
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useThemeOptions } from '../composables/useThemeOptions.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
-import { buildServerKey, createLiveSocket, fetchServersAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
-import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { buildServerKey, createLiveSocket, fetchServersAll, getFlagRegionCode, displayConfig, getCachedSiteConfigs } from '../utils/api.js'
+import { buildAdminEntryUrl, getBackendStaticAssetUrl, getApiBases } from '../utils/config.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { sortServers } from '../utils/nodeSort.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
@@ -47,6 +51,7 @@ const { themeOptions } = useThemeOptions()
 const { perf } = usePerformanceSettings()
 const {
   detailMode: savedDetail,
+  detailSelected,
   rowDensity,
   pinnedColumns,
   hiddenColumns,
@@ -71,12 +76,14 @@ const adminMode = computed(() => Boolean(appState.isLoggedIn.value && !visitorPr
 const effectiveViewMode = computed(() => (adminMode.value ? 'list' : viewMode.value))
 
 const root = ref(null)
-const { viewMode, preference, band } = useAdaptiveView(root, visitorPreviewMode, appState.embedMode)
+const configs = ref([])
+const { viewMode, preference, band } = useAdaptiveView(root, visitorPreviewMode, appState.embedMode, configs)
 const expandedKey = ref('')
 // Full tables on smaller layouts require a deliberate choice in this context.
+const tableLayoutMeta = ref({ availableColumns: [], narrowGuardActive: false, fitsDetail: false })
 const fullTable = ref(false)
 const detailMode = computed({
-  get: () => band.value === 'l' ? savedDetail.value : fullTable.value,
+  get: () => band.value === 'l' ? savedDetail.value && (detailSelected.value || tableLayoutMeta.value.fitsDetail) : fullTable.value,
   set(value) {
     if (band.value === 'l') savedDetail.value = value
     else fullTable.value = value
@@ -94,16 +101,38 @@ watch([band, adminMode, effectiveViewMode, detailMode], async () => {
   if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - offset)
 })
 
-const tableLayoutMeta = ref({ availableColumns: [], narrowGuardActive: false })
 const selectedRegion = ref('')
 
 const loading = ref(true)
 const loadError = ref('')
 const hasCorsError = ref(false)
 const fleet = ref([])
-const servers = computed(() => adminMode.value
-  ? fleet.value.filter(s => s.apiIndex === selectedApiIndex.value && s._adminHydrated)
-  : fleet.value.filter(s => !Number(s.is_hidden)))
+const faultFilter = ref('all')
+const faultsFirst = ref(false)
+const controlsOpen = ref(false)
+const headerHeight = ref(0)
+const chipTrack = ref(null)
+const edge = ref('right')
+let headerObserver
+const syncChips = () => {
+  const el = chipTrack.value
+  if (!el) return
+  const left = el.scrollLeft > 1
+  const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+  edge.value = left && right ? 'both' : left ? 'left' : right ? 'right' : ''
+}
+watch([chipTrack, band, currentLang], () => nextTick(syncChips))
+const servers = computed(() => {
+  const list = adminMode.value
+    ? fleet.value.filter(s => s.apiIndex === selectedApiIndex.value && s._adminHydrated)
+    : fleet.value.filter(s => !Number(s.is_hidden))
+  return list.map(server => {
+    const index = server.apiIndex
+    const config = configs.value[index] || {}
+    const now = sourceClock(sources.value[index], nowTick.value)
+    return { ...server, sysConfig: config, _metrics: nodeMetrics(server, config, now, currentLang.value) }
+  })
+})
 const stats = ref({
   total: 0,
   online: 0,
@@ -114,14 +143,7 @@ const stats = ref({
   globalNetRx: 0
 })
 const regionStats = ref({})
-const sysConfig = ref({
-  show_price: true,
-  show_expire: true,
-  show_tf: true,
-  show_three_net_details: true
-})
 const searchQuery = ref('')
-const nowTick = ref(Date.now())
 
 // Admin-only management state (only populated when adminMode is true or hydrated on demand)
 const adminApiSecret = ref('')
@@ -166,10 +188,19 @@ const activePingServer = computed(() =>
   activePingKey.value ? servers.value.find(s => s._key === activePingKey.value) || null : null
 )
 
-const mergedSysConfig = computed(() => ({
-  ...sysConfig.value,
-  ...(appState.probeNameConfig.value || {})
-}))
+const mergedSysConfig = computed(() => {
+  const visible = new Set(servers.value.map(s => s.sysConfig))
+  const union = visible.size === 1 ? { ...visible.values().next().value } : {}
+  for (const k of ['show_price', 'show_tf', 'show_expire', 'show_three_net_details']) {
+    union[k] = [...visible].some(config => config[k])
+  }
+  return union
+})
+watch(mergedSysConfig, config => {
+  if (!servers.value.length) return
+  if (!config.show_expire && faultFilter.value === 'expiry') faultFilter.value = 'all'
+  if (!config.show_tf && sortKey.value.startsWith('traffic')) sortKey.value = 'default'
+})
 
 const selectedServersForBatch = computed(() =>
   batchTargets(servers.value, selectedIds.value, selectedApiIndex.value))
@@ -178,7 +209,7 @@ const hiddenCount = computed(() => selectedIds.value.length -
 const allSelected = computed(() => displayServers.value.length > 0 &&
   displayServers.value.every(s => selectedIds.value.includes(s._key)))
 const canReorder = computed(() => adminMode.value && batchMode.value &&
-  sortKey.value === 'default' && sortDir.value === 1 && !offlineLast.value &&
+  faultFilter.value === 'all' && !faultsFirst.value && sortKey.value === 'default' && sortDir.value === 1 && !offlineLast.value &&
   !selectedRegion.value && !searchQuery.value.trim() && selectedGroup.value === 'all')
 
 const hasAnyEnabledDdnsNode = computed(() =>
@@ -209,7 +240,7 @@ const clearFlushTimer = () => {
   }
 }
 
-const recomputeLiveStats = (list, now) => {
+const recomputeLiveStats = list => {
   let online = 0
   let speedIn = 0
   let speedOut = 0
@@ -217,7 +248,7 @@ const recomputeLiveStats = (list, now) => {
   let netTx = 0
 
   for (const s of list) {
-    const isUp = isServerOnline(s, now)
+    const isUp = s._metrics.online
     if (isUp) {
       online += 1
       speedIn += Number(s.net_in_speed) || 0
@@ -230,7 +261,7 @@ const recomputeLiveStats = (list, now) => {
   stats.value = {
     total: list.length,
     online,
-    offline: list.length - online,
+    offline: list.filter(s => s._metrics.state === 'offline').length,
     globalSpeedIn: speedIn,
     globalSpeedOut: speedOut,
     globalNetRx: netRx,
@@ -239,23 +270,48 @@ const recomputeLiveStats = (list, now) => {
   setFleetCounts({ online, total: list.length })
 }
 
+// One clock for report boundaries and minute labels. No network polling.
+let tickTimer
+watch(servers, list => {
+  recomputeLiveStats(list)
+  clearTimeout(tickTimer)
+  if (document.hidden || destroyed) return
+  const now = Date.now()
+  let delay = 60000 - now % 60000
+  for (const s of list) {
+    if (s._metrics.online && sources.value[s.apiIndex]?.connected) {
+      const remaining = s._metrics.report + TIME.ONLINE_THRESHOLD_MS - now
+      delay = Math.min(delay, Math.max(1, remaining))
+    }
+  }
+  tickTimer = setTimeout(() => { nowTick.value = Date.now() }, delay)
+})
+
 const flushPendingSamples = () => {
   flushTimer = null
   if (destroyed || pendingSamples.size === 0) return
 
   const now = Date.now()
   nowTick.value = now
-  const maxPoints = sysConfig.value?.latency_window?.points || 20
-  const showThreeNet = sysConfig.value?.show_three_net_details === true
   const nextList = [...fleet.value]
   const indexByKey = new Map(nextList.map((s, idx) => [s._key, idx]))
   let mutated = false
 
   for (const [key, entry] of pendingSamples.entries()) {
     const idx = indexByKey.get(key)
-    if (idx === undefined) continue
+    if (idx === undefined || entry.ts < (nextList[idx]._lastSampleTs || 0)) continue
     let updated = mergeServerSample(nextList[idx], entry.metrics, entry.ts)
-    if (showThreeNet) {
+    updated._lastSampleTs = entry.ts
+    const site = sources.value[updated.apiIndex]
+    site.lastSuccess = now
+    if (site.awaitingSample && liveSockets.get(site.index)?.isConnected) {
+      site.awaitingSample = false
+      observeSource(site, true, now)
+      if (connectedCount.value === sources.value.length) appState.setWsStatus('connected')
+    }
+    const config = configs.value[updated.apiIndex]
+    if (config?.show_three_net_details) {
+      const maxPoints = config.latency_window?.points || 20
       updated = appendLiveLatencyPoint(updated, entry.metrics, entry.ts, maxPoints)
     }
     nextList[idx] = updated
@@ -266,7 +322,6 @@ const flushPendingSamples = () => {
 
   if (mutated) {
     fleet.value = nextList
-    recomputeLiveStats(servers.value, now)
   }
 }
 
@@ -274,7 +329,8 @@ const enqueueSample = ({ apiIndex, serverId, ts, metrics }) => {
   const key = buildServerKey(serverId, apiIndex)
   const existing = pendingSamples.get(key)
   if (existing) {
-    existing.metrics = { ...existing.metrics, ...metrics }
+    if (ts < existing.ts) return
+    existing.metrics = mergeServerSample(existing.metrics, metrics, ts)
     existing.ts = ts
   } else {
     pendingSamples.set(key, { ts, metrics: { ...metrics } })
@@ -300,26 +356,22 @@ const connectSockets = () => {
   if (destroyed || userDeclinedTimeout.value) return
   if (serverIdsByApiIndex.size === 0) return
 
-  const statusMap = new Map()
-  const syncOverallStatus = () => {
-    const values = Array.from(statusMap.values())
-    if (values.some(v => v === 'connected')) appState.setWsStatus('connected')
-    else if (values.some(v => v === 'reconnecting')) appState.setWsStatus('reconnecting')
-    else appState.setWsStatus('disconnected')
-  }
-
   const timeoutMinutes = appState.wsTimeoutMinutes.value || 0
 
   for (const [apiIndex, ids] of serverIdsByApiIndex.entries()) {
-    if (!ids || (!ids.length && !adminMode.value)) continue
+    if (!ids) continue
     const sock = createLiveSocket(
       'all',
       {
         timeoutMinutes,
         onBatchSample: enqueueSample,
         onStatus: ({ connected, reason }) => {
-          statusMap.set(apiIndex, connected ? 'connected' : (reason === 'reconnecting' ? 'reconnecting' : 'disconnected'))
-          syncOverallStatus()
+          nowTick.value = Date.now()
+          const site = sources.value[apiIndex]
+          observeSource(site, connected, nowTick.value)
+          if (site.connected) site.lastSuccess = nowTick.value
+          const all = connectedCount.value === sources.value.length
+          appState.setWsStatus(all ? 'connected' : reason === 'reconnecting' ? 'reconnecting' : 'disconnected')
         },
         onTimeout: () => {
           closeAllSockets()
@@ -338,7 +390,7 @@ const openDeepLinkEditIfNeeded = () => {
   const editId = String(route.query?.edit || '').trim()
   if (!editId || !adminMode.value) return
   const target = servers.value.find(s => String(s.id) === editId)
-  if (target) {
+  if (target && adminSettingsLoaded.value) {
     editServerTarget.value = target
     const nextQuery = { ...route.query }
     delete nextQuery.edit
@@ -346,16 +398,18 @@ const openDeepLinkEditIfNeeded = () => {
   }
 }
 
+let overlayRequest = 0
 const loadAdminOverlay = async () => {
   if (!adminMode.value || destroyed) return
   const apiIdx = selectedApiIndex.value || 0
+  const request = ++overlayRequest
   try {
     const { adminPost, mergeAdminServerFields } = await getAdminApi()
     const [listRes, cfgRes] = await Promise.all([
       adminPost({ action: 'list' }, apiIdx),
       adminPost({ action: 'get_settings' }, apiIdx)
     ])
-    if (destroyed || !adminMode.value || selectedApiIndex.value !== apiIdx) return
+    if (destroyed || !adminMode.value || request !== overlayRequest || selectedApiIndex.value !== apiIdx) return
 
     if (!cfgRes.error && cfgRes.data) {
       adminApiSecret.value = cfgRes.data.api_secret || ''
@@ -395,27 +449,28 @@ const loadAdminOverlay = async () => {
       fleet.value = mergedList
       // Ensure hidden servers also receive live WS telemetry
       const idList = mergedList.filter(s => (s.apiIndex || 0) === apiIdx).map(s => s.id)
-      const prevIds = serverIdsByApiIndex.get(apiIdx) || []
-      const hasNewIds = idList.some(id => !prevIds.includes(id))
+      const prevIds = new Set(serverIdsByApiIndex.get(apiIdx))
+      const hasNewIds = prevIds.size !== idList.length || idList.some(id => !prevIds.has(id))
       serverIdsByApiIndex.set(apiIdx, idList)
-      recomputeLiveStats(servers.value, Date.now())
       if (hasNewIds) liveSockets.get(apiIdx)?.updateIds(idList)
       openDeepLinkEditIfNeeded()
-    }
-  } catch {
-    // Non-fatal: visitor telemetry remains functional
+    } else showAdminToast(listRes.error || t('loadError'), 'error')
+  } catch (error) {
+    if (!destroyed && request === overlayRequest && adminMode.value) showAdminToast(error.message || t('loadError'), 'error')
   }
 }
 
+let loadRequest = 0
 const loadDashboard = async ({ initial = false } = {}) => {
   if (initial) loading.value = true
   loadError.value = ''
   hasCorsError.value = false
 
+  const request = ++loadRequest
   const data = await fetchServersAll()
-  if (destroyed) return
+  if (destroyed || request !== loadRequest) return
 
-  if (data.servers.length === 0 && data.errors.length > 0) {
+  if (!fleet.value.length && data.servers.length === 0 && data.errors.length > 0) {
     const firstErr = data.errors[0]
     if (firstErr.needsTurnstile) {
       loading.value = false
@@ -427,13 +482,23 @@ const loadDashboard = async ({ initial = false } = {}) => {
     return
   }
 
-  fleet.value = data.servers
-  stats.value = data.stats
-  regionStats.value = data.regionStats
-  sysConfig.value = data.sysConfig
-  serverIdsByApiIndex = data.serverIdsByApiIndex
+  closeAllSockets()
+  const failed = new Set(data.errors.map(e => e.apiIndex))
   nowTick.value = Date.now()
-  setFleetCounts({ online: data.stats.online, total: data.stats.total })
+  sources.value = getApiBases().map((base, index) => {
+    const previous = sources.value[index]
+    const success = !failed.has(index)
+    return {
+      index, name: getCachedSiteConfigs()?.[index]?.data?.site_title || new URL(base, location.href).host,
+      connected: false,
+      snapshotAt: success ? nowTick.value : previous?.snapshotAt,
+      lastSuccess: success ? nowTick.value : previous?.lastSuccess
+    }
+  })
+  configs.value = sources.value.map(s => displayConfig(s.index))
+  fleet.value = [...data.servers, ...fleet.value.filter(s => failed.has(s.apiIndex))]
+  regionStats.value = data.regionStats
+  serverIdsByApiIndex = data.serverIdsByApiIndex
   loading.value = false
 
   connectSockets()
@@ -455,6 +520,7 @@ const handleManualRefresh = async () => {
 
 // React to switching between Admin Mode & Visitor Preview (or login state / selected site change)
 watch([adminMode, selectedApiIndex], () => {
+  overlayRequest++
   selectedIds.value = []
   batchMode.value = false
   showBatchEditModal.value = false
@@ -462,7 +528,6 @@ watch([adminMode, selectedApiIndex], () => {
   adminSettingsLoaded.value = false
   adminSettings.value = {}
   adminApiSecret.value = ''
-  recomputeLiveStats(servers.value, nowTick.value)
   if (adminMode.value) loadAdminOverlay()
 }, { flush: 'sync' })
 
@@ -488,6 +553,8 @@ const handleTimeoutClose = () => {
 // Page visibility stop-loss (theme-ai-prompt.md Section 3 Rule 6)
 useVisibilityLifecycle({
   onHide: () => {
+    loadRequest++
+    clearTimeout(tickTimer)
     closeAllSockets()
     appState.setWsStatus('paused')
   },
@@ -498,12 +565,33 @@ useVisibilityLifecycle({
 })
 
 onMounted(() => {
+  const header = document.querySelector('.emerald-header-blur')
+  if (header) {
+    const measure = () => { headerHeight.value = header.offsetHeight }
+    measure()
+    if (typeof ResizeObserver !== 'undefined') {
+      headerObserver = new ResizeObserver(measure)
+      headerObserver.observe(header)
+    }
+  }
+  window.addEventListener('resize', syncChips)
+  retryFleet.value = () => {
+    if (showTimeoutModal.value) return
+    userDeclinedTimeout.value = false
+    handleManualRefresh()
+  }
   loadDashboard({ initial: true })
 })
 
 onBeforeUnmount(() => {
   destroyed = true
+  clearTimeout(tickTimer)
+  clearTimeout(orderTimer)
+  headerObserver?.disconnect()
+  window.removeEventListener('resize', syncChips)
   closeAllSockets()
+  retryFleet.value = null
+  sources.value = []
 })
 
 // Groups
@@ -517,7 +605,7 @@ const groups = computed(() => {
 })
 
 watch(groups, (list) => {
-  if (servers.value.length && selectedGroup.value !== 'all' && !list.includes(selectedGroup.value)) {
+  if (!adminMode.value && !visitorPreviewMode.value && servers.value.length && selectedGroup.value !== 'all' && !list.includes(selectedGroup.value)) {
     selectedGroup.value = 'all'
   }
 })
@@ -543,12 +631,12 @@ const regionChips = computed(() => {
 })
 
 // Filtered + 9-way sorted list
-const displayServers = computed(() => {
+const matching = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const lang = currentLang.value
   const regionFilter = selectedRegion.value.trim().toUpperCase()
 
-  const filtered = servers.value.filter((srv) => {
+  return servers.value.filter((srv) => {
     if (selectedGroup.value !== 'all' && String(srv.server_group || '').trim() !== selectedGroup.value) {
       return false
     }
@@ -564,22 +652,48 @@ const displayServers = computed(() => {
       srv.server_group,
       srv.tags,
       srv.arch,
-      srv.ip_v4_address,
-      srv.ip_v6_address,
-      srv.ip_v4,
-      srv.ip_v6,
+      ...(adminMode.value ? [srv.ip_v4_address, srv.ip_v6_address, srv.ip_v4, srv.ip_v6] : []),
       adminMode.value && srv.ddns?.domain
     ]
     return fields.some(f => String(f || '').toLowerCase().includes(q))
   })
 
-  return sortServers(filtered, {
-    sortKey: sortKey.value,
-    sortDir: sortDir.value,
-    offlineLast: offlineLast.value,
-    isOnlineFn: isServerOnline,
-    now: nowTick.value
+})
+const filters = {
+  all: () => true,
+  faults: s => s._metrics.online && s._metrics.severity > 0,
+  offline: s => s._metrics.state === 'offline',
+  expiry: s => s._metrics.expiry
+}
+const counts = computed(() => Object.fromEntries(Object.entries(filters).map(([key, matches]) =>
+  [key, new Set(matching.value.filter(matches).map(s => s._key)).size])))
+const chips = computed(() => Object.keys(filters).filter(key => key !== 'expiry' || mergedSysConfig.value.show_expire))
+const chooseFilter = key => { faultFilter.value = faultFilter.value === key ? 'all' : key }
+const frozenOrder = ref(null)
+let orderTimer
+const freezeOrder = () => {
+  if (!faultsFirst.value) return
+  frozenOrder.value ||= new Map(displayServers.value.map((s, i) => [s._key, i]))
+  clearTimeout(orderTimer)
+  if (!expandedKey.value && !editServerTarget.value && !detailModalOpen.value && !pingModalOpen.value) {
+    orderTimer = setTimeout(() => { frozenOrder.value = null }, 1600)
+  }
+}
+watch([sortKey, sortDir, faultsFirst, faultFilter], () => { frozenOrder.value = null })
+const displayServers = computed(() => {
+  const list = matching.value.filter(filters[faultFilter.value])
+  const order = frozenOrder.value
+  if (order && faultsFirst.value) return list.sort((a, b) => (order.get(a._key) ?? Infinity) - (order.get(b._key) ?? Infinity))
+  return sortServers(list, {
+    sortKey: sortKey.value, sortDir: sortDir.value, faultsFirst: faultsFirst.value,
+    offlineLast: offlineLast.value, isOnlineFn: s => s._metrics.online, now: nowTick.value
   })
+})
+
+watch([detailModalOpen, pingModalOpen, editServerTarget, expandedKey], values => {
+  if (values.some(Boolean) && faultsFirst.value) {
+    freezeOrder()
+  } else freezeOrder()
 })
 
 const sortOptions = computed(() => [
@@ -592,7 +706,7 @@ const sortOptions = computed(() => [
   { key: 'memory', label: t('sortMemory') },
   { key: 'cpu', label: t('sortCpu') },
   { key: 'load', label: t('sortLoad') }
-])
+].filter(o => mergedSysConfig.value.show_tf || !o.key.startsWith('traffic')))
 
 const handleSelectNode = (server) => {
   activeDetailKey.value = server._key || buildServerKey(server.id, server.apiIndex || 0)
@@ -610,6 +724,8 @@ const handleSelectRegion = (code) => {
 // ==================== ADMIN ACTIONS (Per-Node DDNS, Batch, Reorder, CRUD) ====================
 const handleToggleDdns = async (server) => {
   if (!server?.id) return
+  server = fleet.value.find(s => s._key === server._key)
+  if (!server?._adminHydrated || server.apiIndex !== selectedApiIndex.value) return
   // Unbound server -> open Quick DDNS modal pre-checked to enable
   if (!server.ddns?.domain) {
     quickDdnsAutoEnable.value = true
@@ -834,7 +950,7 @@ const handleOpenEditServer = async (server) => {
 </script>
 
 <template>
-  <main ref="root" :data-band="band" class="cf-dashboard min-w-0 mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
+  <main ref="root" @pointerdown="freezeOrder" @keydown="freezeOrder" @wheel.passive="freezeOrder" @touchmove.passive="freezeOrder" :data-band="band" class="cf-dashboard min-w-0 mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
     <!-- Optional Server-Configured Announcement Banner (theme_options) -->
     <div
       v-if="themeOptions.alertEnabled && (themeOptions.alertTitle || themeOptions.alertContent)"
@@ -876,6 +992,9 @@ const handleOpenEditServer = async (server) => {
     <template v-else>
       <!-- Overview KPI Cards + Optional 2D World Map with Country Outlines -->
       <OverviewStats
+        :counts="counts"
+        :small="band === 's'"
+        @filter="key => { chooseFilter(key); chipTrack?.scrollIntoView({ block: 'nearest' }) }"
         :stats="stats"
         :servers="servers"
         :region-stats="regionStats"
@@ -883,6 +1002,21 @@ const handleOpenEditServer = async (server) => {
         @select-region="handleSelectRegion"
       />
 
+      <div class="cf-filterbar" :style="{ top: appState.embedMode.value ? '0' : headerHeight + 'px' }">
+        <FleetConnection v-if="appState.embedMode.value && sources.length" />
+        <div ref="chipTrack" class="cf-chips" :data-edge="edge" @scroll.passive="syncChips">
+          <button v-for="key in chips" :key="key" type="button" :aria-pressed="faultFilter === key"
+            @click="chooseFilter(key)">
+            {{ t('chip_' + key) }} <strong>{{ counts[key] }}</strong>
+          </button>
+        </div>
+        <button v-if="band === 's'" type="button" class="grid place-items-center rounded-lg border border-border"
+          :aria-label="t('dashboardOptions')" :aria-expanded="controlsOpen" @click="controlsOpen = !controlsOpen">
+          <Icon icon="tabler:adjustments-horizontal" width="18" />
+        </button>
+      </div>
+
+      <div v-show="controlsOpen || band !== 's'" class="space-y-3">
       <!-- Subtle Reminder if nodes have DDNS enabled while global DDNS is OFF -->
       <div
         v-if="adminMode && !adminGlobalDdnsEnabled && hasAnyEnabledDdnsNode"
@@ -1188,6 +1322,8 @@ const handleOpenEditServer = async (server) => {
             data-toolbar-sort="true"
             class="ml-auto flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-border/70 bg-card text-xs"
           >
+            <button type="button" class="rounded-lg px-2 text-xs aria-pressed:bg-muted" :aria-pressed="faultsFirst"
+              @click="faultsFirst = !faultsFirst">{{ t('faultsFirst') }}</button>
             <select
               :value="sortKey"
               :aria-label="t('sortLabel')"
@@ -1213,7 +1349,7 @@ const handleOpenEditServer = async (server) => {
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'text-muted-foreground hover:bg-muted'"
               :title="t('offlineLast')"
-              @click="offlineLast = !offlineLast"
+              :disabled="faultsFirst" @click="offlineLast = !offlineLast"
             >
               <Icon icon="tabler:arrow-bar-to-down" width="13" height="13" />
               <span class="hidden sm:inline">{{ t('offlineLast') }}</span>
@@ -1273,12 +1409,16 @@ const handleOpenEditServer = async (server) => {
         </div>
       </div>
 
+      </div>
       <!-- Empty state -->
       <div
         v-if="displayServers.length === 0"
         class="emerald-surface rounded-xl border border-border/70 py-14 text-center text-xs text-muted-foreground"
       >
         {{ t('noNodes') }}
+        <button type="button" class="block mx-auto" @click="searchQuery = ''; selectedGroup = 'all'; selectedRegion = ''; faultFilter = 'all'">
+          {{ t('clearFilter') }}
+        </button>
       </div>
 
       <!-- Row View (Compact Single-Line OR Freeze-Pane Detail Table: 1-Line / 2-Line) -->
@@ -1295,6 +1435,7 @@ const handleOpenEditServer = async (server) => {
         v-model:expanded-key="expandedKey"
         :selected-ids="selectedIds"
         :ddns-busy-map="ddnsBusyMap"
+        :auto-detail="savedDetail && !detailSelected && band === 'l'"
         :detail-mode="detailMode"
         :row-density="rowDensity"
         :pinned-columns="pinnedColumns"
@@ -1303,7 +1444,6 @@ const handleOpenEditServer = async (server) => {
         :latency-window="latencyWindow"
         :sort-key="sortKey"
         :sort-dir="sortDir"
-        :now-tick="nowTick"
         @select-node="handleSelectNode"
         @open-ping="handleOpenPing"
         @sort="selectSortKey"
@@ -1332,9 +1472,10 @@ const handleOpenEditServer = async (server) => {
           v-for="srv in displayServers"
           :key="srv._key"
           :server="srv"
-          :sys-config="mergedSysConfig"
+          v-model:expanded-key="expandedKey"
+          :latency-window="latencyWindow"
+          @change-latency-window="setLatencyWindow"
           :is-logged-in="appState.isLoggedIn.value"
-          :now-tick="nowTick"
           @select-node="handleSelectNode"
           @open-ping="handleOpenPing"
           @edit-server="handleOpenEditServer"
@@ -1346,7 +1487,7 @@ const handleOpenEditServer = async (server) => {
     <ServerDetailModal
       v-model:open="detailModalOpen"
       :server="activeDetailServer"
-      :sys-config="mergedSysConfig"
+      :sys-config="activeDetailServer?.sysConfig"
       :is-logged-in="appState.isLoggedIn.value"
       :edit-loading="editHydrating"
       @edit-node="handleOpenEditServer"
@@ -1356,7 +1497,7 @@ const handleOpenEditServer = async (server) => {
     <PingQuickModal
       v-model:open="pingModalOpen"
       :server="activePingServer"
-      :sys-config="mergedSysConfig"
+      :sys-config="activePingServer?.sysConfig"
       :is-logged-in="appState.isLoggedIn.value"
     />
 

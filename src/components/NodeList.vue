@@ -1,8 +1,10 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
-import { getFlagRegionCode, isServerOnline } from '../utils/api.js'
+import NodeMetrics from './NodeMetrics.vue'
+import NodeExpansion from './NodeExpansion.vue'
+import { alertTone } from '../utils/metricCatalog.js'
+import { getFlagRegionCode } from '../utils/api.js'
 import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { LATENCY_TIMEFRAMES } from '../utils/constants.js'
 import {
@@ -15,17 +17,16 @@ import {
   formatSpeedCompact,
   getUsageTone,
   hasValidDiskIo,
-  parseGpuInfo,
-  parseLoadAvg
+  parseGpuInfo
 } from '../utils/format.js'
 import { currentLang, t } from '../utils/i18n.js'
-import { getLatencyToneClass, normalizeProbeValue } from '../utils/latencyTriState.js'
+import { pingLabel, lossLabel } from '../utils/latencyTriState.js'
 import { getOSDisplayName, getOSIconPath } from '../utils/osIcon.js'
 import { getRegionDisplayName } from '../utils/regionNames.js'
-import { computeExpireSummary, copyTextToClipboard, formatServerPrice, getServerIpInfo, parseTags } from '../utils/server.js'
+import { copyTextToClipboard, getServerIpInfo } from '../utils/server.js'
 import { clampColumnWidth, getColumnLabel, getColumnPurpose, resolveTableLayout } from '../utils/tableColumns.js'
 import { formatDateTime, formatShortDate, formatUptime } from '../utils/time.js'
-import { computeTrafficForecast, formatDaysLeft, formatTrafficInlineSummary } from '../utils/trafficForecast.js'
+import { formatDaysLeft } from '../utils/trafficForecast.js'
 import CarrierSparklineCell from './CarrierSparklineCell.vue'
 import TrafficTooltipContent from './TrafficTooltipContent.vue'
 import HoverTooltip from './ui/HoverTooltip.vue'
@@ -49,6 +50,7 @@ const props = defineProps({
   batchMode: { type: Boolean, default: false },
   selectedIds: { type: Array, default: () => [] },
   ddnsBusyMap: { type: Object, default: () => ({}) },
+  autoDetail: Boolean,
   detailMode: { type: Boolean, default: false },
   rowDensity: { type: String, default: 'single' },
   pinnedColumns: { type: Array, default: () => [] },
@@ -56,8 +58,7 @@ const props = defineProps({
   columnWidths: { type: Object, default: () => ({}) },
   latencyWindow: { type: String, default: 'now' },
   sortKey: { type: String, default: 'default' },
-  sortDir: { type: Number, default: 1 },
-  nowTick: { type: Number, default: () => Date.now() }
+  sortDir: { type: Number, default: 1 }
 })
 
 const emit = defineEmits([
@@ -80,7 +81,6 @@ const emit = defineEmits([
   'reorder'
 ])
 
-const { perf } = usePerformanceSettings()
 const scrollContainerRef = ref(null)
 const containerWidth = ref(0)
 const resizingKey = ref('')
@@ -242,27 +242,24 @@ onBeforeUnmount(() => {
 
 const isMultiLine = computed(() => props.detailMode && props.rowDensity === 'multi')
 
-const layout = computed(() =>
-  resolveTableLayout({
-    detailMode: props.detailMode,
-    rowDensity: props.rowDensity,
-    allServers: props.allServers.length > 0 ? props.allServers : props.servers,
-    sysConfig: props.sysConfig,
-    showHomeSparklines: perf.showHomeSparklines,
-    isLoggedIn: props.isLoggedIn,
-    adminMode: props.adminMode,
-    band: { type: String, default: 'l' },
-  canReorder: Boolean,
+const layoutFor = detailMode => resolveTableLayout({
+  detailMode,
+  rowDensity: props.rowDensity,
+  allServers: props.allServers.length > 0 ? props.allServers : props.servers,
+  sysConfig: props.sysConfig,
+  isLoggedIn: props.isLoggedIn,
+  adminMode: props.adminMode,
   batchMode: props.batchMode,
-    pinnedKeys: props.pinnedColumns,
-    hiddenKeys: props.hiddenColumns,
-    columnWidths: props.columnWidths,
-    containerWidth: containerWidth.value
-  })
-)
+  pinnedKeys: props.pinnedColumns,
+  hiddenKeys: props.hiddenColumns,
+  columnWidths: props.columnWidths,
+  containerWidth: containerWidth.value
+})
+const layout = computed(() => layoutFor(props.detailMode))
 
 watch(
   () => ({
+    fitsDetail: props.autoDetail && layoutFor(true).totalWidthPx <= containerWidth.value,
     availableColumns: layout.value.availableColumns,
     narrowGuardActive: layout.value.narrowGuardActive
   }),
@@ -331,8 +328,8 @@ const stickyHeaderClass = (col) => {
   return ''
 }
 
-const stickyCellClass = (col, online) => {
-  const surface = online ? 'row-surface-online' : 'row-surface-offline'
+const stickyCellClass = col => {
+  const surface = 'cf-frozen'
   if (col.isSticky) {
     return [
       'z-10 transition-colors',
@@ -355,100 +352,32 @@ const columnDividerClass = (col, idx, total) => {
   return 'border-r border-border/55 dark:border-white/[0.07]'
 }
 
-const rowViewModels = computed(() => {
-  const now = props.nowTick
-  const lang = currentLang.value
-  const canShowPrice = props.sysConfig?.show_price !== false || props.isLoggedIn
-  const canShowExpire = props.sysConfig?.show_expire !== false
-
-  return props.servers.map((server) => {
-    const online = isServerOnline(server, now)
-    const cpuPct = Math.max(0, Math.min(100, Number(server.cpu) || 0))
-    const cores = Number(server.cpu_cores) || 0
-    const load = parseLoadAvg(server.load_avg)
-    const ramTotal = Number(server.ram_total) || 0
-    const ramUsed = Number(server.ram_used) || 0
-    const ramPct = ramTotal > 0 ? Math.min(100, (ramUsed / ramTotal) * 100) : 0
-    const swapTotal = Number(server.swap_total) || 0
-    const swapUsed = Number(server.swap_used) || 0
-    const swapPct = swapTotal > 0 ? Math.min(100, (swapUsed / swapTotal) * 100) : 0
-    const diskTotal = Number(server.disk_total) || 0
-    const diskUsed = Number(server.disk_used) || 0
-    const diskPct = diskTotal > 0 ? Math.min(100, (diskUsed / diskTotal) * 100) : 0
-    const diskIoValid = hasValidDiskIo(server.disk)
-    const gpus = parseGpuInfo(server.gpu_info)
-    const forecast = computeTrafficForecast(server, now)
-    const trafficInline = formatTrafficInlineSummary(forecast, lang)
-    const flagCode = getFlagRegionCode(server.region)
-    const ipInfo = getServerIpInfo(server)
-    const uptimeText = server.boot_time ? formatUptime(server.boot_time, lang, now) : ''
-    const joinTs = server.created_timestamp || server.timestamp
-    const joinDateText = joinTs ? formatShortDate(joinTs) : ''
-    const priceText = canShowPrice ? formatServerPrice(server, lang) : ''
-    const expireInfo = canShowExpire ? computeExpireSummary(server.expire_date, lang, now) : { configured: false }
-    const tags = parseTags(server.tags)
-
-    // Build normalized probe lookup per probe key (strictly false=blank, null=Timeout, 0=valid)
-    const probes = {}
-    for (const key of ['ct', 'cu', 'cm', 'bd', 'node_1', 'node_2', 'node_3', 'node_4']) {
-      const ping = normalizeProbeValue(server[`ping_${key}`])
-      const loss = normalizeProbeValue(server[`loss_${key}`])
-      probes[key] = {
-        active: ping.state !== 'disabled' || loss.state !== 'disabled',
-        ping,
-        loss
-      }
-    }
-
-    return {
-      key: server._key || `${server.apiIndex || 0}:${server.id}`,
-      server,
-      online,
-      cpuPct,
-      cores,
-      load,
-      ramPct,
-      ramUsed,
-      ramTotal,
-      swapUsed,
-      swapTotal,
-      swapPct,
-      diskPct,
-      diskUsed,
-      diskTotal,
-      diskIoValid,
-      gpus,
-      forecast,
-      trafficInline,
-      flagCode,
-      flagUrl: flagCode ? getBackendStaticAssetUrl(`flags/${flagCode}.svg`, server.apiIndex || 0) : '',
-      osUrl: getBackendStaticAssetUrl(getOSIconPath(server.os), server.apiIndex || 0),
-      osName: getOSDisplayName(server.os),
-      regionName: getRegionDisplayName(server.region, lang),
-      ipInfo,
-      uptimeText: uptimeText === '--' ? '' : uptimeText,
-      joinTs,
-      joinDateText: joinDateText === '--' ? '' : joinDateText,
-      priceText,
-      expireInfo,
-      tags,
-      probes
-    }
-  })
-})
-
-const forecastBadgeClass = (status) => {
-  switch (status) {
-    case 'danger':
-    case 'exhausted':
-      return 'text-rose-600 dark:text-rose-400'
-    case 'warn':
-      return 'text-amber-600 dark:text-amber-400'
-    case 'ok':
-      return 'text-emerald-600 dark:text-emerald-400'
-    default:
-      return 'text-muted-foreground'
+const rowViewModels = computed(() => props.servers.map(server => {
+  const m = server._metrics
+  const flag = getFlagRegionCode(server.region)
+  const ipInfo = getServerIpInfo(server)
+  const joinTs = server.created_timestamp || server.timestamp
+  return {
+    ...m, server, key: server._key,
+    cores: Number(server.cpu_cores) || 0,
+    cpuPct: m.resources[0].value,
+    ramPct: m.resources[1].value, ramUsed: server.ram_used, ramTotal: server.ram_total,
+    diskPct: m.resources[2].value, diskUsed: server.disk_used, diskTotal: server.disk_total,
+    swapPct: m.swap, swapUsed: server.swap_used, swapTotal: server.swap_total,
+    diskIoValid: hasValidDiskIo(server.disk), gpus: parseGpuInfo(server.gpu_info),
+    flagUrl: flag ? getBackendStaticAssetUrl(`flags/${flag}.svg`, server.apiIndex) : '',
+    osUrl: getBackendStaticAssetUrl(getOSIconPath(server.os), server.apiIndex),
+    osName: getOSDisplayName(server.os), regionName: getRegionDisplayName(server.region, currentLang.value),
+    ipInfo: props.adminMode ? ipInfo : { ...ipInfo, hasRealIp: false },
+    uptimeText: server.boot_time ? formatUptime(server.boot_time, currentLang.value, m.now) : '',
+    joinTs, joinDateText: joinTs ? formatShortDate(joinTs) : ''
   }
+}))
+
+function cellTone(vm, col) {
+  if (!vm.online && !['traffic', 'billing'].includes(col.key)) return
+  const tone = vm.tones[col.key]
+  return alertTone(tone) ? tone : undefined
 }
 
 const handleHeaderSort = (col) => {
@@ -617,13 +546,13 @@ const handleHeaderSort = (col) => {
           v-on="activation"
           :data-node="vm.key" :data-batch="batchMode" :data-small="band === 's' || containerWidth < 704"
           :draggable="canReorder"
-          :data-row-status="vm.online ? 'online' : 'offline'"
-          class="group grid items-stretch text-xs transition-colors tabular-nums"
+          :data-selected="batchMode && selectedSet.has(vm.key)"
+          :data-drop="dragOverId === vm.key"
+          :data-row-status="vm.state" :data-tone="vm.tone"
+          class="cf-unit group grid items-stretch text-xs transition-colors tabular-nums"
           :class="[
-            summary ? 'cf-summary' : isMultiLine ? 'min-h-[56px]' : 'min-h-11',
-            vm.online ? 'row-surface-online' : 'row-surface-offline',
-            dragOverId === vm.key && 'ring-2 ring-inset ring-emerald-500/75',
-            batchMode && selectedSet.has(vm.key) && 'ring-1 ring-inset ring-emerald-500/50'
+            summary ? 'cf-summary' : 'cf-grid-row',
+            isMultiLine ? 'min-h-[56px]' : 'min-h-11'
           ]"
           :style="summary ? {} : gridStyle"
           @dragstart="handleRowDragStart(vm.key, $event)"
@@ -637,21 +566,16 @@ const handleHeaderSort = (col) => {
                 @change="emit('toggle-select', vm.key)">
             </label>
             <div class="cf-identity min-w-0 flex items-center gap-1.5">
-              <span class="cf-status">{{ vm.online ? t('online') : t('offline') }}</span>
+              <span class="cf-status">{{ t(vm.state) }}</span>
               <button type="button" data-host :disabled="batchMode" class="min-w-0 flex-1 text-left font-semibold"
                 @click="emit('select-node', vm.server)">
                 <span class="line-clamp-2 text-sm wrap-anywhere">{{ vm.server.name }}</span>
+                <span v-if="!vm.online && vm.report" class="block font-normal">{{ t('lastSeenMinutes', { n: vm.age }) }}</span>
                 <span class="block truncate font-normal">{{ [vm.server.region, vm.server.server_group].filter(Boolean).join(' · ') }}</span>
               </button>
               <Icon v-if="adminMode && Number(vm.server.is_hidden)" icon="tabler:lock" :title="t('hiddenBadge')" />
             </div>
-            <div class="cf-row-values">
-              <span v-for="(value, key) in { CPU: vm.cpuPct, RAM: vm.ramPct, Disk: vm.diskPct }" :key="key">
-                {{ key }} {{ vm.online ? Math.round(value) + '%' : '—' }}
-              </span>
-              <span>↑{{ vm.online ? formatSpeedCompact(vm.server.net_out_speed) : '—' }}
-                ↓{{ vm.online ? formatSpeedCompact(vm.server.net_in_speed) : '—' }}</span>
-            </div>
+            <NodeMetrics row :server="vm.server" @open-ping="emit('open-ping', $event)" />
             <button type="button" class="cf-more rounded-lg hover:bg-muted" :aria-expanded="expandedKey === vm.key"
               :aria-controls="'more-' + vm.key" @click="toggleRow(vm.key)">
               {{ expandedKey === vm.key ? t('close') : t('rowMore') }}
@@ -662,14 +586,18 @@ const handleHeaderSort = (col) => {
             v-for="(col, colIdx) in layout.columns"
             :key="col.key"
             class="flex min-w-0 items-center"
+            :data-col="col.key"
+            :data-tone="cellTone(vm, col)"
             :class="[
+              (colIdx === 0 || (col.key === 'name' && col.isSticky && col.stickyLeft === 0)) && 'cf-leading',
+              cellTone(vm, col) && 'cf-cell',
               ['batchSelect', 'os', 'actions'].includes(col.key)
                 ? 'justify-center px-1'
                 : col.carrierKey
                   ? 'justify-start px-1.5'
                   : 'justify-start px-2',
               columnDividerClass(col, colIdx, layout.columns.length),
-              stickyCellClass(col, vm.online)
+              stickyCellClass(col)
             ]"
             :style="cellStickyStyle(col)"
           >
@@ -688,7 +616,7 @@ const handleHeaderSort = (col) => {
 
             <!-- 2. NODE NAME (+ Hover Full Name/Region/Real IP, Line 2 Group/Region in Multi-line Detail) -->
             <template v-else-if="col.key === 'name'">
-              <HoverTooltip placement="top" max-width="320px" class="w-full min-w-0">
+              <HoverTooltip placement="top" max-width="320px" class="min-w-0 flex-1">
                 <div class="flex min-w-0 w-full flex-col justify-center">
                   <div class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
                     <img
@@ -708,20 +636,17 @@ const handleHeaderSort = (col) => {
                       class="shrink-0 text-amber-500"
                       :title="t('hiddenBadge')"
                     />
-                    <span
-                      v-if="!vm.online"
-                      class="shrink-0 rounded bg-rose-500/15 px-1 py-0.5 text-[10px] font-medium text-rose-500"
-                    >
-                      {{ t('offline') }}
-                    </span>
                   </div>
-                  <div
-                    v-if="isMultiLine"
-                    class="mt-0.5 truncate text-[10px] text-muted-foreground"
-                  >
-                    <template v-if="vm.server.server_group || vm.regionName">
-                      {{ [vm.server.server_group, vm.regionName].filter(Boolean).join(' · ') }}
-                    </template>
+                  <div class="flex max-w-full flex-wrap items-center gap-1 text-[11px]">
+                    <span class="cf-status">{{ t(vm.state) }}</span>
+                    <span v-if="!vm.online && vm.report">{{ t('lastSeenMinutes', { n: vm.age }) }}</span>
+                    <span class="truncate">{{ [vm.server.region, vm.server.server_group].filter(Boolean).join(' · ') }}</span>
+                    <span v-if="vm.expiry" class="cf-status" :data-tone="vm.tones.billing">{{ vm.expireInfo.label }}</span>
+                    <span v-if="vm.online && alertTone(vm.tones.load)" class="cf-status" :data-tone="vm.tones.load">{{ t('colLoad') }}</span>
+                    <span v-if="vm.online && alertTone(vm.tones.swap)" class="cf-status" :data-tone="vm.tones.swap">Swap</span>
+                    <span v-if="vm.faults.length" class="cf-status wrap-anywhere" :data-tone="vm.faults[0].tone">
+                      {{ vm.faults[0].label }} {{ pingLabel(vm.faults[0].ping, t('timeout')) }} · {{ lossLabel(vm.faults[0].loss) }}
+                    </span>
                   </div>
                 </div>
                 <template #content>
@@ -740,11 +665,13 @@ const handleHeaderSort = (col) => {
                   </div>
                 </template>
               </HoverTooltip>
+              <button type="button" class="cf-expand shrink-0" :aria-expanded="expandedKey === vm.key" :aria-label="t('moreMetrics')"
+                :aria-controls="'more-' + vm.key" @click="toggleRow(vm.key)">{{ expandedKey === vm.key ? '▴' : '▾' }}</button>
             </template>
 
             <!-- 4. CPU (+ Line 2 Load 1/5/15 in Multi-line Detail) -->
             <template v-else-if="col.key === 'cpu'">
-              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <span v-if="!vm.online || vm.cpuPct == null" class="text-[11px] text-muted-foreground/45">—</span>
               <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
@@ -770,7 +697,7 @@ const handleHeaderSort = (col) => {
 
             <!-- 5. MEMORY + SWAP (2px Swap mini bar under RAM bar; Multi-line shows RAM & Swap used/total) -->
             <template v-else-if="col.key === 'memory'">
-              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <span v-if="!vm.online || vm.ramPct == null" class="text-[11px] text-muted-foreground/45">—</span>
               <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
@@ -778,7 +705,7 @@ const handleHeaderSort = (col) => {
                     <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
                       <ProgressBar :percentage="vm.ramPct" :tone="getUsageTone(vm.ramPct)" :height="4" />
                       <ProgressBar
-                        v-if="vm.swapTotal > 0"
+                        v-if="vm.swapTotal > 0 && vm.swapPct != null"
                         data-swap-minibar="true"
                         :percentage="vm.swapPct"
                         :tone="vm.swapPct >= 80 ? getUsageTone(vm.swapPct) : 'info'"
@@ -787,17 +714,17 @@ const handleHeaderSort = (col) => {
                     </div>
                   </div>
                   <div v-if="isMultiLine" class="mt-0.5 truncate text-right text-[10px] text-muted-foreground tabular-nums">
-                    {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0"> · S {{ formatMbCompact(vm.swapUsed) }}/{{ formatMbCompact(vm.swapTotal) }}</template>
+                    {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0 && vm.swapPct != null"> · S {{ formatMbCompact(vm.swapUsed) }}/{{ formatMbCompact(vm.swapTotal) }}</template>
                   </div>
                 </div>
                 <template #content>
                   <div class="w-60 space-y-1 text-[11px] tabular-nums">
-                    <div class="font-semibold text-foreground">{{ t('colMemory') }}: {{ vm.ramPct.toFixed(1) }}%</div>
+                    <div class="font-semibold text-foreground">{{ t('colMemory') }}: {{ vm.ramPct?.toFixed(1) ?? '—' }}%</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
                     <div class="space-y-0.5 border-t border-border/60 pt-1">
-                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct.toFixed(1) }}%)</div>
-                      <div v-if="vm.swapTotal > 0" class="text-sky-600 dark:text-sky-400">
-                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct.toFixed(1) }}%)
+                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct?.toFixed(1) ?? '—' }}%)</div>
+                      <div v-if="vm.swapTotal > 0 && vm.swapPct != null" class="text-sky-600 dark:text-sky-400">
+                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct?.toFixed(1) ?? '—' }}%)
                       </div>
                     </div>
                   </div>
@@ -807,7 +734,7 @@ const handleHeaderSort = (col) => {
 
             <!-- 6. DISK (+ Line 2 Used/Total in Multi-line Detail) -->
             <template v-else-if="col.key === 'disk'">
-              <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
+              <span v-if="!vm.online || vm.diskPct == null" class="text-[11px] text-muted-foreground/45">—</span>
               <HoverTooltip v-else placement="top" class="w-full">
                 <div class="flex w-full flex-col justify-center">
                   <div class="flex w-full items-center gap-1.5 whitespace-nowrap">
@@ -820,7 +747,7 @@ const handleHeaderSort = (col) => {
                 </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px] tabular-nums">
-                    <div class="font-semibold text-foreground">{{ t('colDisk') }}: {{ vm.diskPct.toFixed(1) }}%</div>
+                    <div class="font-semibold text-foreground">{{ t('colDisk') }}: {{ vm.diskPct?.toFixed(1) ?? '—' }}%</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
                     <div class="border-t border-border/60 pt-1">
                       {{ formatMb(vm.diskUsed) }} / {{ formatMb(vm.diskTotal) }}
@@ -831,14 +758,14 @@ const handleHeaderSort = (col) => {
             </template>
 
             <!-- 7. TRAFFIC (5-slot aligned sub-grid + Line 2 aligned breakdown in Multi-line Detail) -->
-            <template v-else-if="col.key === 'traffic'">
+            <template v-else-if="col.key === 'traffic' && vm.forecast">
               <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="flex w-full min-w-0 flex-col justify-center">
                   <div
                     data-traffic-grid="true"
-                    class="grid w-full min-w-0 grid-cols-[46px_30px_54px_28px_minmax(0,1fr)] items-center gap-1.5 whitespace-nowrap tabular-nums"
+                    class="grid w-full min-w-0 grid-cols-[max-content_30px_54px_28px_minmax(0,1fr)] items-center gap-1.5 whitespace-nowrap tabular-nums"
                   >
-                    <span class="truncate text-right text-[11px] font-semibold" :class="forecastBadgeClass(vm.forecast.status)">
+                    <span class="text-right text-[11px] font-semibold">
                       {{ vm.trafficInline.pctText }}
                     </span>
                     <ProgressBar
@@ -852,7 +779,7 @@ const handleHeaderSort = (col) => {
                     <span class="truncate text-right text-[11px] text-muted-foreground/80">
                       {{ vm.trafficInline.resetText }}
                     </span>
-                    <span class="truncate text-left text-[11px] font-medium" :class="forecastBadgeClass(vm.forecast.status)">
+                    <span class="text-left text-[11px] font-medium whitespace-normal wrap-anywhere">
                       {{ vm.trafficInline.forecastBadge }}
                     </span>
                   </div>
@@ -878,11 +805,11 @@ const handleHeaderSort = (col) => {
               <span v-if="!vm.online" class="text-[11px] text-muted-foreground/45">—</span>
               <div v-else class="flex w-full min-w-0 flex-col justify-center whitespace-nowrap">
                 <div data-rate-grid="true" class="grid w-full grid-cols-2 gap-1.5 text-[11px] tabular-nums">
-                  <span class="truncate text-emerald-600 dark:text-emerald-400">
-                    ↑{{ formatSpeedCompact(vm.server.net_out_speed) }}
+                  <span>
+                    ↑{{ vm.up }}
                   </span>
-                  <span class="truncate text-sky-600 dark:text-sky-400">
-                    ↓{{ formatSpeedCompact(vm.server.net_in_speed) }}
+                  <span>
+                    ↓{{ vm.down }}
                   </span>
                 </div>
                 <div v-if="isMultiLine" class="mt-0.5 grid w-full grid-cols-2 gap-1.5 text-[10px] text-muted-foreground tabular-nums">
@@ -893,14 +820,13 @@ const handleHeaderSort = (col) => {
             </template>
 
             <!-- 9. INDEPENDENT 3-NET CARRIER COLUMNS (CT / CU / CM) -->
-            <template v-else-if="col.carrierKey">
+            <template v-else-if="(col.carrierKey || col.probeKey) && vm.lines && vm.online">
               <CarrierSparklineCell
                 :server="vm.server"
-                :carrier-key="col.carrierKey"
-                :carrier-label="getColumnLabel(col, sysConfig, t)"
-                :carrier-color="col.probeDef?.color"
+                :carrier-key="col.carrierKey || col.probeKey"
+                :carrier-label="getColumnLabel(col, vm.server.sysConfig, t)"
                 :latency-window="latencyWindow"
-                :now-tick="nowTick"
+                :now-tick="vm.now"
                 @open-ping="emit('open-ping', $event)"
               />
             </template>
@@ -912,7 +838,6 @@ const handleHeaderSort = (col) => {
               <HoverTooltip placement="top" class="w-full">
                 <div
                   class="grid w-full grid-cols-3 gap-1 text-right text-[11px] font-medium tabular-nums"
-                  :class="(vm.cores > 0 && vm.load.load1 >= vm.cores) ? 'text-amber-500' : 'text-foreground/90'"
                 >
                   <span class="truncate">{{ vm.load.load1.toFixed(2) }}</span>
                   <span class="truncate opacity-80">{{ vm.load.load5.toFixed(2) }}</span>
@@ -952,16 +877,16 @@ const handleHeaderSort = (col) => {
             <template v-else-if="col.key === 'ramDetail'">
               <HoverTooltip v-if="vm.ramTotal > 0" placement="top">
                 <span class="truncate text-[11px] text-muted-foreground">
-                  {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0"> · S {{ formatMbCompact(vm.swapUsed) }}</template>
+                  {{ formatMbCompact(vm.ramUsed) }}/{{ formatMbCompact(vm.ramTotal) }}<template v-if="vm.swapTotal > 0 && vm.swapPct != null"> · S {{ formatMbCompact(vm.swapUsed) }}</template>
                 </span>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colRamDetail') }}</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
                     <div class="space-y-0.5 border-t border-border/60 pt-1">
-                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct.toFixed(1) }}%)</div>
-                      <div v-if="vm.swapTotal > 0" class="text-sky-600 dark:text-sky-400">
-                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct.toFixed(1) }}%)
+                      <div>RAM: {{ formatMb(vm.ramUsed) }} / {{ formatMb(vm.ramTotal) }} ({{ vm.ramPct?.toFixed(1) ?? '—' }}%)</div>
+                      <div v-if="vm.swapTotal > 0 && vm.swapPct != null" class="text-sky-600 dark:text-sky-400">
+                        Swap: {{ formatMb(vm.swapUsed) }} / {{ formatMb(vm.swapTotal) }} ({{ vm.swapPct?.toFixed(1) ?? '—' }}%)
                       </div>
                     </div>
                   </div>
@@ -979,7 +904,7 @@ const handleHeaderSort = (col) => {
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colDiskDetail') }}</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">{{ formatMb(vm.diskUsed) }} / {{ formatMb(vm.diskTotal) }} ({{ vm.diskPct.toFixed(1) }}%)</div>
+                    <div class="border-t border-border/60 pt-1">{{ formatMb(vm.diskUsed) }} / {{ formatMb(vm.diskTotal) }} ({{ vm.diskPct?.toFixed(1) ?? '—' }}%)</div>
                   </div>
                 </template>
               </HoverTooltip>
@@ -1027,7 +952,7 @@ const handleHeaderSort = (col) => {
             </template>
 
             <!-- Monthly Up/Down Breakdown (Single-line Detail) -->
-            <template v-else-if="col.key === 'trafficDetail'">
+            <template v-else-if="col.key === 'trafficDetail' && vm.forecast">
               <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                   <span class="truncate">↑{{ formatBytesCompact(vm.forecast.txMonthly) }}</span>
@@ -1040,7 +965,7 @@ const handleHeaderSort = (col) => {
             </template>
 
             <!-- Daily Burn & Days Until Reset (Single-line Detail) -->
-            <template v-else-if="col.key === 'trafficDaily'">
+            <template v-else-if="col.key === 'trafficDaily' && vm.forecast">
               <HoverTooltip placement="top" max-width="340px" class="w-full">
                 <div class="flex w-full items-center justify-between gap-1 text-[11px] text-muted-foreground tabular-nums">
                   <span class="truncate">{{ formatBytesCompact(vm.forecast.dailyAvgBytes) }}/{{ t('trafficDayUnit') }}</span>
@@ -1073,17 +998,17 @@ const handleHeaderSort = (col) => {
 
             <!-- TCP / UDP Connections -->
             <template v-else-if="col.key === 'connections'">
-              <HoverTooltip v-if="(vm.server.tcp_conn || 0) > 0 || (vm.server.udp_conn || 0) > 0" placement="top" class="w-full">
+              <HoverTooltip v-if="(vm.server.tcp_conn != null || vm.server.udp_conn != null)" placement="top" class="w-full">
                 <div class="grid w-full grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                  <span class="truncate">T {{ vm.server.tcp_conn || 0 }}</span>
-                  <span class="truncate">U {{ vm.server.udp_conn || 0 }}</span>
+                  <span class="truncate">T {{ vm.server.tcp_conn ?? '—' }}</span>
+                  <span class="truncate">U {{ vm.server.udp_conn ?? '—' }}</span>
                 </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
                     <div class="font-semibold">{{ t('colConnections') }}</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
                     <div class="border-t border-border/60 pt-1">
-                      TCP: {{ (vm.server.tcp_conn || 0).toLocaleString() }} · UDP: {{ (vm.server.udp_conn || 0).toLocaleString() }}
+                      TCP: {{ (vm.server.tcp_conn ?? '—').toLocaleString() }} · UDP: {{ (vm.server.udp_conn ?? '—').toLocaleString() }}
                     </div>
                   </div>
                 </template>
@@ -1092,7 +1017,7 @@ const handleHeaderSort = (col) => {
 
             <!-- Processes -->
             <template v-else-if="col.key === 'processes'">
-              <HoverTooltip v-if="(vm.server.processes || 0) > 0" placement="top">
+              <HoverTooltip v-if="vm.server.processes != null" placement="top">
                 <span class="truncate text-[11px] text-muted-foreground">{{ vm.server.processes }}</span>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
@@ -1215,7 +1140,6 @@ const handleHeaderSort = (col) => {
                     <span v-if="!isMultiLine && vm.priceText && vm.expireInfo.configured" class="mx-1 opacity-50">·</span>
                     <span
                       v-if="!isMultiLine && vm.expireInfo.configured"
-                      :class="vm.expireInfo.status === 'expired' || vm.expireInfo.status === 'danger' ? 'text-rose-500 font-medium' : vm.expireInfo.status === 'warning' ? 'text-amber-500 font-medium' : 'text-muted-foreground'"
                     >
                       {{ vm.expireInfo.label }}
                     </span>
@@ -1223,14 +1147,13 @@ const handleHeaderSort = (col) => {
                   <span
                     v-if="isMultiLine && vm.expireInfo.configured"
                     class="mt-0.5 truncate text-[10px]"
-                    :class="vm.expireInfo.status === 'expired' || vm.expireInfo.status === 'danger' ? 'text-rose-500 font-medium' : vm.expireInfo.status === 'warning' ? 'text-amber-500 font-medium' : 'text-muted-foreground'"
                   >
                     {{ vm.expireInfo.date }} ({{ vm.expireInfo.label }})
                   </span>
                 </div>
                 <template #content>
                   <div class="w-56 space-y-1 text-[11px]">
-                    <div class="font-semibold">{{ t('colBilling') }}</div>
+                    <div class="font-semibold">{{ getColumnLabel(col, vm.server.sysConfig, t) }}</div>
                     <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
                     <div class="border-t border-border/60 pt-1">
                       <div v-if="vm.priceText">{{ t('price') }}: {{ vm.priceText }}</div>
@@ -1241,40 +1164,7 @@ const handleHeaderSort = (col) => {
               </HoverTooltip>
             </template>
 
-            <!-- Individual Probe Columns (ct, cu, cm, bd, node_1..4): false -> PURE BLANK, null -> Timeout, 0 -> valid! -->
-            <template v-else-if="col.probeKey">
-              <HoverTooltip v-if="vm.probes[col.probeKey]?.active" placement="top" class="w-full">
-                <div class="flex w-full items-center justify-between gap-1 text-[11px] tabular-nums">
-                  <span class="truncate font-medium" :class="getLatencyToneClass(vm.probes[col.probeKey].ping)">
-                    <template v-if="vm.probes[col.probeKey].ping.state === 'timeout'">{{ t('timeout') }}</template>
-                    <template v-else-if="vm.probes[col.probeKey].ping.state === 'ok'">{{ Math.round(vm.probes[col.probeKey].ping.value) }}ms</template>
-                    <template v-else>--</template>
-                  </span>
-                  <span
-                    v-if="vm.probes[col.probeKey].loss.state !== 'disabled'"
-                    class="shrink-0 text-right text-[10px] text-muted-foreground"
-                  >
-                    {{ vm.probes[col.probeKey].loss.state === 'timeout' ? t('timeout') : `${Number(vm.probes[col.probeKey].loss.value).toFixed(vm.probes[col.probeKey].loss.value === 0 ? 0 : 1)}%` }}
-                  </span>
-                </div>
-                <template #content>
-                  <div class="w-56 space-y-1 text-[11px]">
-                    <div class="font-semibold">{{ getColumnLabel(col, sysConfig, t) }}</div>
-                    <p class="text-muted-foreground">{{ getColumnPurpose(col, currentLang) }}</p>
-                    <div class="border-t border-border/60 pt-1">
-                      {{ t('latency') }}:
-                      {{ vm.probes[col.probeKey].ping.state === 'timeout' ? t('timeout') : vm.probes[col.probeKey].ping.state === 'ok' ? `${Math.round(vm.probes[col.probeKey].ping.value)}ms` : '--' }}
-                      <template v-if="vm.probes[col.probeKey].loss.state !== 'disabled'">
-                        · {{ t('loss') }}:
-                        {{ vm.probes[col.probeKey].loss.state === 'timeout' ? t('timeout') : `${Number(vm.probes[col.probeKey].loss.value).toFixed(vm.probes[col.probeKey].loss.value === 0 ? 0 : 1)}%` }}
-                      </template>
-                    </div>
-                  </div>
-                </template>
-              </HoverTooltip>
-            </template>
-
-            <!-- Custom Tags (Pure blank when empty) -->
+            <!-- Tags -->
             <template v-else-if="col.key === 'tags'">
               <HoverTooltip v-if="vm.tags.length > 0" placement="top" class="w-full">
                 <div class="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
@@ -1411,7 +1301,7 @@ const handleHeaderSort = (col) => {
                 </button>
                 <button
                   type="button"
-                  class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400"
+                  class="ml-1 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400"
                   :title="t('deleteBtn')"
                   :aria-label="`${t('deleteBtn')} ${vm.server.name}`"
                   @click="emit('delete-server', vm.server)"
@@ -1447,6 +1337,8 @@ const handleHeaderSort = (col) => {
               <button type="button" :disabled="index === servers.length - 1" @click="moveRow(index, 1)">↓ {{ t('moveLater') }}</button>
             </template>
           </div>
+          <NodeExpansion :server="vm.server" :latency-window="latencyWindow"
+            @open-ping="emit('open-ping', vm.server)" @change-latency-window="emit('change-latency-window', $event)" />
           <AdminRowActions v-if="adminMode && vm.server._adminHydrated" :server="vm.server" :busy="ddnsBusyMap[vm.server.id]"
             @action="name => emit(name, vm.server)" />
         </section>

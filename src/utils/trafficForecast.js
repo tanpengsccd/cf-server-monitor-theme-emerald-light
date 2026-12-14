@@ -153,7 +153,7 @@ export function computeTrafficForecast(server, nowMs = Date.now()) {
   }
 
   const remainingBytes = Math.max(0, limitBytes - usedBytes)
-  const usagePercent = Math.min(100, (usedBytes / limitBytes) * 100)
+  const usagePercent = (usedBytes / limitBytes) * 100
   const dailyAvgBytes = usedBytes / cycle.elapsedDaysSmoothed
 
   if (remainingBytes <= 0) {
@@ -165,7 +165,8 @@ export function computeTrafficForecast(server, nowMs = Date.now()) {
       usedBytes,
       limitBytes,
       remainingBytes: 0,
-      usagePercent: 100,
+      usagePercent,
+      overageBytes: usedBytes - limitBytes,
       dailyAvgBytes,
       estimatedUsableDays: 0,
       estimatedExhaustAt: nowMs,
@@ -271,7 +272,8 @@ export function formatTrafficInlineSummary(forecast, lang = 'zh') {
 
   let forecastBadge = ''
   if (forecast.status === 'exhausted') {
-    forecastBadge = isZh ? '已耗尽' : '0d'
+    forecastBadge = forecast.overageBytes ? (isZh ? '超额 +' : 'Over +') + formatBytesCompact(forecast.overageBytes)
+      : isZh ? '已耗尽' : 'Exhausted'
   } else if (forecast.estimatedUsableDays === Infinity) {
     forecastBadge = isZh ? '够用' : 'OK'
   } else if (forecast.willExceedBeforeReset) {

@@ -1,18 +1,21 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { formatBytesSplit } from '../utils/format.js'
 import { t } from '../utils/i18n.js'
 
 const props = defineProps({
+  small: Boolean,
+  counts: { type: Object, required: true },
   stats: { type: Object, required: true },
   servers: { type: Array, default: () => [] },
   regionStats: { type: Object, default: () => ({}) },
   selectedRegion: { type: String, default: '' }
 })
 
-const emit = defineEmits(['select-region'])
+const emit = defineEmits(['select-region', 'filter'])
+const expanded = ref(false)
 
 const WorldMapPanel = defineAsyncComponent(() => import('./WorldMapPanel.vue'))
 const { perf } = usePerformanceSettings()
@@ -29,22 +32,33 @@ const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
 
 <template>
   <section class="space-y-3">
-    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 tabular-nums">
+    <div v-if="small" class="flex flex-wrap items-center justify-between gap-1 text-xs tabular-nums">
+      <button type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ t('online') }} <strong>{{ stats.online }}/{{ stats.total }}</strong> {{ expanded ? '▴' : '▾' }}
+      </button>
+      <button type="button" class="cf-status" data-tone="danger" @click="emit('filter', 'offline')">
+        {{ t('offline') }} {{ counts.offline }}
+      </button>
+      <button type="button" class="cf-status" data-tone="warn" @click="emit('filter', 'faults')">
+        {{ t('faultCount') }} {{ counts.faults }}
+      </button>
+    </div>
+    <div v-if="!small || expanded" class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 tabular-nums">
       <!-- Online / Total (Hero full-width on narrow mobile so remaining 4 KPI cards form a clean 2x2 grid) -->
       <div class="emerald-surface col-span-2 flex flex-col justify-between gap-1 rounded-xl border border-border/70 p-3 sm:col-span-1">
         <div class="flex items-center justify-between text-xs text-muted-foreground">
           <span>{{ t('onlineNodes') }}</span>
           <Icon icon="tabler:server-2" width="16" height="16" class="text-emerald-500/70" />
         </div>
-        <div class="flex items-baseline gap-1.5">
+        <div class="flex flex-wrap items-baseline gap-1.5">
           <span class="text-xl font-bold text-emerald-600 dark:text-emerald-400">{{ stats.online }}</span>
           <span class="text-xs text-muted-foreground">/ {{ stats.total }}</span>
-          <span
-            v-if="stats.offline > 0"
-            class="ml-auto rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-500"
-          >
-            {{ stats.offline }} {{ t('offline') }}
-          </span>
+          <button type="button" class="cf-status ml-auto text-xs" data-tone="danger" @click="emit('filter', 'offline')">
+            {{ counts.offline }} {{ t('offline') }}
+          </button>
+          <button type="button" class="cf-status text-xs" data-tone="warn" @click="emit('filter', 'faults')">
+            {{ counts.faults }} {{ t('faultCount') }}
+          </button>
         </div>
       </div>
 
@@ -104,7 +118,7 @@ const regionCount = computed(() => Object.keys(props.regionStats || {}).length)
 
     <!-- Optional lightweight ECharts 2D World Map with real country outlines (mounted ONLY when enabled in Performance Settings) -->
     <WorldMapPanel
-      v-if="perf.showWorldMap"
+      v-if="perf.showWorldMap && (!small || expanded)"
       :servers="servers"
       :selected-region="selectedRegion"
       @select-region="emit('select-region', $event)"

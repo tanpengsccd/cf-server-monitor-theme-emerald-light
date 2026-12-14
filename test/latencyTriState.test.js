@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   computeCarrierWindowSummary,
+  classifyProbe,
+  pingLabel,
+  summaryProbes,
   extractActiveProbes,
   extractHistoryProbeSeries,
   getLatencyBarClass,
@@ -45,8 +48,8 @@ test('extractActiveProbes hides false, keeps null timeout, keeps 0, and applies 
 
 test('extractHistoryProbeSeries keeps timeout-only probes in chart legend and drops disabled ones', () => {
   const rows = [
-    { timestamp: 1000, ping_ct: 20, loss_ct: 0, ping_cu: null, loss_cu: null, ping_cm: false, loss_cm: false },
-    { timestamp: 2000, ping_ct: 25, loss_ct: 0, ping_cu: null, loss_cu: null, ping_cm: false, loss_cm: false }
+    { timestamp: 1000, ping_ct: 20, loss_ct: 0, ping_cu: null, loss_cu: 100, ping_cm: false, loss_cm: false },
+    { timestamp: 2000, ping_ct: 25, loss_ct: 0, ping_cu: null, loss_cu: 100, ping_cm: false, loss_cm: false }
   ]
   const series = extractHistoryProbeSeries(rows, { custom_ct_name: '电信', custom_cu_name: '联通' })
   assert.deepEqual(series.map(s => s.key), ['ct', 'cu'])
@@ -56,27 +59,43 @@ test('extractHistoryProbeSeries keeps timeout-only probes in chart legend and dr
   assert.equal(series[1].timeoutCount, 2)
 })
 
-test('Latency color ladder uses green -> lime -> yellow -> orange and reserves red strictly for timeout', () => {
-  // Reachable latencies: emerald -> lime -> yellow -> orange (NEVER red/rose)
-  assert.match(getLatencyToneClass({ state: 'ok', value: 14 }), /emerald/)
-  assert.match(getLatencyBarClass({ state: 'ok', value: 50 }), /emerald/)
+test('paired latency states distinguish disabled, no sample, literal timeout and missing loss', () => {
+  for (const raw of [false, 'false', undefined, '', -1]) assert.equal(classifyProbe(raw, undefined).tone, 'neutral')
+  assert.equal(classifyProbe(null, null).tone, 'neutral')
+  assert.equal(classifyProbe(null, 100).ping.state, 'timeout')
+  assert.equal(classifyProbe(null).loss.value, null)
+  assert.equal(classifyProbe(null).ping.state, 'timeout')
+  assert.equal(classifyProbe('timeout', null).tone, 'danger')
+  assert.equal(classifyProbe(null, null, true).tone, 'danger')
+  assert.equal(classifyProbe(20, 0).loss.value, 0)
+  assert.equal(classifyProbe(20, null).loss.state, 'disabled')
+  assert.equal(classifyProbe(20, 101).loss.state, 'disabled')
+  assert.equal(classifyProbe(0, 0).ping.state, 'disabled')
+  assert.equal(pingLabel(classifyProbe(.6, 0).ping), '<1ms')
+  for (const [ms, loss, expected] of [[159, 0, 'ok'], [160, 1, 'warn'], [240, 0, 'danger'],
+    [42, 2, 'warn'], [42, 5, 'danger']]) {
+    const probe = classifyProbe(ms, loss)
+    assert.equal(probe.tone, expected)
+    if (!loss) {
+      assert.ok(getLatencyToneClass(probe.ping).includes(expected))
+      assert.ok(getLatencyBarClass(probe.ping).includes(expected))
+    }
+  }
+})
 
-  assert.match(getLatencyToneClass({ state: 'ok', value: 78 }), /lime/)
-  assert.match(getLatencyBarClass({ state: 'ok', value: 100 }), /lime/)
-
-  assert.match(getLatencyToneClass({ state: 'ok', value: 131 }), /yellow/)
-  assert.match(getLatencyBarClass({ state: 'ok', value: 160 }), /yellow/)
-
-  assert.match(getLatencyToneClass({ state: 'ok', value: 166 }), /orange/)
-  assert.match(getLatencyToneClass({ state: 'ok', value: 242 }), /orange/)
-  assert.match(getLatencyToneClass({ state: 'ok', value: 999 }), /orange/)
-  assert.match(getLatencyBarClass({ state: 'ok', value: 242 }), /orange/)
-  assert.doesNotMatch(getLatencyToneClass({ state: 'ok', value: 500 }), /rose|red/)
-  assert.doesNotMatch(getLatencyBarClass({ state: 'ok', value: 500 }), /rose|red/)
-
-  // Timeout ONLY -> rose/red
-  assert.match(getLatencyToneClass({ state: 'timeout', value: null }), /rose/)
-  assert.match(getLatencyBarClass({ state: 'timeout', value: null }), /rose/)
+test('successful peers and older mean never mask current timeout or custom faults', () => {
+  const ts = 1700000000000
+  const server = { ping_ct: 42, loss_ct: 0, ping_cu: null, loss_cu: 100, ping_cm: 68,
+    ping_node_4: 'timeout', ping: [{ ts, cu: 55 }, { ts: ts + 1, cu: null }, { ts: ts + 2 }],
+    loss: [{ ts: ts + 1, cu: null }, { ts, cu: 0 }] }
+  const probes = summaryProbes(extractActiveProbes(server))
+  assert.deepEqual(probes.map(p => p.key), ['ct', 'cu', 'node_4'])
+  const summary = computeCarrierWindowSummary(server, 'cu', '2h', ts + 3)
+  assert.equal(summary.headline.value, 55)
+  assert.equal(summary.livePing.state, 'timeout')
+  assert.equal(summary.tone, 'danger')
+  assert.equal(summary.sampleCount, 1)
+  assert.equal(summary.timeoutCount, 0)
 })
 
 test('computeCarrierWindowSummary filters 30m / 1h / 2h sub-windows client-side and respects tri-state', () => {

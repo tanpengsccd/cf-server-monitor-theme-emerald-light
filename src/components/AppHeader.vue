@@ -6,6 +6,8 @@ import { useAdminSession } from '../composables/useAdminSession.js'
 import { useTheme } from '../composables/useTheme.js'
 import { getBackendStaticAssetUrl } from '../utils/config.js'
 import { currentLang, t, toggleLanguage } from '../utils/i18n.js'
+import { sources } from '../composables/useFleetConnection.js'
+import FleetConnection from './FleetConnection.vue'
 import PerformancePopover from './PerformancePopover.vue'
 import ThemeOptionsModal from './ThemeOptionsModal.vue'
 
@@ -169,8 +171,9 @@ const handleOpenAdmin = () => {
             </template>
           </nav>
 
+          <FleetConnection v-if="showWsBadge && sources.length" />
           <span
-            v-if="showWsBadge"
+            v-else-if="showWsBadge"
             class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:px-2"
             :title="wsBadge.label"
             :aria-label="wsBadge.label"

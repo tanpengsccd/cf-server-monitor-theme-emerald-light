@@ -103,7 +103,10 @@ export function computeExpireSummary(expireDateStr, lang = 'zh', now = Date.now(
   if (!Number.isFinite(ts)) {
     return { configured: true, label: raw, status: 'normal', daysLeft: null, date: raw }
   }
-  const daysLeft = Math.ceil((ts - now) / 86_400_000)
+  // Date-only billing fields are calendar dates in the browser's local zone.
+  const today = new Date(now)
+  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const daysLeft = Math.floor((ts - start) / 86_400_000)
   if (daysLeft < 0) {
     return {
       configured: true,
@@ -116,16 +119,7 @@ export function computeExpireSummary(expireDateStr, lang = 'zh', now = Date.now(
   if (daysLeft <= 7) {
     return {
       configured: true,
-      label: isZh ? `剩 ${daysLeft}天` : `${daysLeft}d left`,
-      status: 'danger',
-      daysLeft,
-      date: raw.slice(0, 10)
-    }
-  }
-  if (daysLeft <= 30) {
-    return {
-      configured: true,
-      label: isZh ? `剩 ${daysLeft}天` : `${daysLeft}d left`,
+      label: daysLeft === 0 ? (isZh ? '今天到期' : 'Due today') : isZh ? `剩 ${daysLeft}天` : `${daysLeft}d left`,
       status: 'warning',
       daysLeft,
       date: raw.slice(0, 10)
