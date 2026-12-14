@@ -171,7 +171,7 @@ const saveDdns = async ({ syncNow = false } = {}) => {
         </div>
 
         <!-- Body -->
-        <div class="max-h-[72vh] space-y-4 overflow-y-auto px-5 py-4 text-xs">
+        <div class="max-h-[72vh] supports-[height:100dvh]:max-h-[72dvh] space-y-4 overflow-y-auto px-5 py-4 text-xs">
           <!-- Master Enable Switch Bar -->
           <div class="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-accent/70 px-3.5 py-3">
             <div>

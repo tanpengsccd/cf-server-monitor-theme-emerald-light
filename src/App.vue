@@ -298,7 +298,7 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
 </script>
 
 <template>
-  <div class="relative flex min-h-screen flex-col">
+  <div class="relative flex min-h-screen supports-[height:100dvh]:min-h-dvh flex-col">
     <div class="emerald-ambient pointer-events-none fixed inset-x-0 top-0 -z-10 h-80" />
 
     <!-- Lazy-Mounted Gen-2 Collapsible Left Sidebar & Cmd+K Settings Search -->
@@ -311,7 +311,7 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
 
     <!-- Main Workspace Shell (shifts cleanly for 60px rail / 240px sidebar on desktop) -->
     <div
-      class="flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out"
+      class="flex min-h-screen supports-[height:100dvh]:min-h-dvh min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out"
       :class="showAdminChrome ? (sidebarExpanded ? 'md:pl-[240px]' : 'md:pl-[60px]') : ''"
     >
       <AppHeader

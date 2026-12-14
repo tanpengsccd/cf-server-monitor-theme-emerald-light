@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
     <Transition name="fade">
       <div
         v-if="settingsPaletteOpen"
-        class="fixed inset-0 z-[70] flex items-start justify-center bg-black/45 px-4 pt-[12vh] backdrop-blur-[3px]"
+        class="fixed inset-0 z-[70] flex items-start justify-center bg-black/45 px-4 pt-[12vh] supports-[height:100dvh]:pt-[12dvh] backdrop-blur-[3px]"
         @click.self="closeSettingsPalette"
       >
         <div
@@ -507,7 +507,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Results List -->
-          <div class="max-h-[54vh] overflow-y-auto px-2 py-2">
+          <div class="max-h-[54vh] supports-[height:100dvh]:max-h-[54dvh] overflow-y-auto px-2 py-2">
             <div v-if="groupedResults.length === 0" class="py-12 text-center text-xs text-muted-foreground">
               {{ t('cmdkNoResults') }}
             </div>

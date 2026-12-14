@@ -16,7 +16,7 @@ const poweredTitle = computed(() =>
 </script>
 
 <template>
-  <footer class="mx-auto mt-6 w-full max-w-[1360px] border-t border-border/50 px-4 py-5 text-xs text-muted-foreground">
+  <footer class="mx-auto mt-6 w-full max-w-[1360px] border-t border-border/50 px-3 py-5 md:px-4 text-xs text-muted-foreground">
     <div class="flex flex-col items-center justify-between gap-2 sm:flex-row">
       <div class="flex items-center gap-1">
         <span>Powered by</span>

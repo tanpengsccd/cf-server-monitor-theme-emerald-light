@@ -1,5 +1,5 @@
 <script setup>
-import { Icon } from '@iconify/vue'
+import ControlIcon from './ui/ControlIcon.vue'
 import { usePopover } from '../composables/usePopover.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { t } from '../utils/i18n.js'
@@ -9,10 +9,10 @@ const { root: rootRef, panel, open, narrow } = usePopover()
 </script>
 
 <template>
-  <div ref="rootRef" class="relative">
+  <div ref="rootRef" class="relative shrink-0">
     <button
       type="button"
-      class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+      class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
       :class="isLightweightMode
         ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
         : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'"
@@ -20,7 +20,7 @@ const { root: rootRef, panel, open, narrow } = usePopover()
       :aria-expanded="open"
       @click.stop="open = !open"
     >
-      <Icon icon="tabler:bolt" width="16" height="16" />
+      <ControlIcon name="bolt" :size="16" />
       <span class="hidden md:inline">{{ t('perfSettings') }}</span>
     </button>
 
@@ -32,15 +32,16 @@ const { root: rootRef, panel, open, narrow } = usePopover()
     >
       <div class="mb-2.5 flex items-center justify-between border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">
-          <Icon icon="tabler:bolt" width="15" height="15" class="text-emerald-500" />
+          <ControlIcon name="bolt" :size="15" class="text-emerald-500" />
           <span>{{ t('perfSettings') }}</span>
         </div>
         <button
           type="button"
-          :aria-label="t('close')" class="text-muted-foreground hover:text-foreground"
+          :aria-label="t('close')"
+          class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           @click="open = false"
         >
-          <Icon icon="tabler:x" width="15" height="15" />
+          <ControlIcon name="close" :size="15" />
         </button>
       </div>
 

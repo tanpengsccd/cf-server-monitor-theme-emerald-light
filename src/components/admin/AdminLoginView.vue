@@ -171,7 +171,7 @@ const handlePasskeyLogin = async () => {
           <Icon icon="tabler:shield-lock" width="26" height="26" />
         </div>
         <h1 class="text-lg font-bold tracking-tight text-foreground">{{ siteTitle }} · {{ t('adminLoginTitle') }}</h1>
-        <p class="mt-1 text-balance text-xs leading-relaxed text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
+        <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('adminLoginSubtitle') }}</p>
       </div>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
@@ -179,7 +179,7 @@ const handlePasskeyLogin = async () => {
           <label class="mb-1.5 block text-xs font-medium text-foreground">{{ t('adminSiteSelector') }}</label>
           <select
             v-model.number="selectedApiIndex"
-            class="h-9 w-full rounded-lg border border-input bg-background px-3 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+            class="cf-select h-9 w-full rounded-lg border border-input bg-background pl-3 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
           >
             <option v-for="(base, idx) in apiBases" :key="idx" :value="idx" class="bg-popover text-popover-foreground">
               [{{ idx }}] {{ base }}
@@ -215,7 +215,7 @@ const handlePasskeyLogin = async () => {
               type="button"
               :title="showPassword ? t('hidePassword') : t('showPassword')"
               :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
-              class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              class="absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
               @click="showPassword = !showPassword"
             >
               <Icon :icon="showPassword ? 'tabler:eye-off' : 'tabler:eye'" width="16" height="16" />

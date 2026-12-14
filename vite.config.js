@@ -90,6 +90,8 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
+      // Strict font-src allows local files. Keep Vite's default limit for other assets.
+      assetsInlineLimit: filePath => /\.woff2?$/i.test(filePath) ? false : undefined,
       emptyOutDir: true,
       chunkSizeWarningLimit: 750,
       rollupOptions: {

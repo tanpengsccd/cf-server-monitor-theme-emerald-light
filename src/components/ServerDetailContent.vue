@@ -262,7 +262,7 @@ const handleCopyIp = async (ip) => {
             <Icon icon="tabler:cpu" width="15" height="15" class="text-emerald-500" />
             <span>{{ t('specHardware') }}</span>
           </div>
-          <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+          <div class="grid grid-cols-[9em_minmax(0,1fr)] gap-x-2 gap-y-1.5 sm:gap-x-4">
             <span class="shrink-0 whitespace-nowrap text-muted-foreground">{{ t('specOsArch') }}</span>
             <span
               class="flex min-w-0 items-center gap-1.5 font-medium"
@@ -320,7 +320,13 @@ const handleCopyIp = async (ip) => {
 
             <template v-if="priceText || expireInfo.configured">
               <span class="text-muted-foreground">{{ [priceText && t('price'), expireInfo.configured && t('expire')].filter(Boolean).join(' / ') }}</span>
-              <span class="font-medium">{{ [priceText, expireInfo.configured ? `${expireInfo.date} (${expireInfo.label})` : ''].filter(Boolean).join(' · ') }}</span>
+              <span class="flex min-w-0 flex-wrap gap-x-1 font-medium tabular-nums">
+                <span v-if="priceText" class="wrap-anywhere">{{ priceText }}{{ expireInfo.configured ? ' ·' : '' }}</span>
+                <template v-if="expireInfo.configured">
+                  <span class="wrap-anywhere">{{ expireInfo.date }}</span>
+                  <span class="wrap-anywhere">({{ expireInfo.label }})</span>
+                </template>
+              </span>
             </template>
 
             <template v-if="tags.length > 0">

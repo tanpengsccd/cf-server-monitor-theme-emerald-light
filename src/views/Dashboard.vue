@@ -1,5 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
+import ControlIcon from '../components/ui/ControlIcon.vue'
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FleetConnection from '../components/FleetConnection.vue'
@@ -1010,9 +1011,9 @@ const handleOpenEditServer = async (server) => {
             {{ t('chip_' + key) }} <strong>{{ counts[key] }}</strong>
           </button>
         </div>
-        <button v-if="band === 's'" type="button" class="grid place-items-center rounded-lg border border-border"
+        <button v-if="band === 's'" type="button" class="inline-flex items-center justify-center rounded-lg border border-border"
           :aria-label="t('dashboardOptions')" :aria-expanded="controlsOpen" @click="controlsOpen = !controlsOpen">
-          <Icon icon="tabler:adjustments-horizontal" width="18" />
+          <ControlIcon name="options" :size="18" />
         </button>
       </div>
 
@@ -1079,7 +1080,7 @@ const handleOpenEditServer = async (server) => {
             >
               <Icon icon="tabler:map-pin" width="13" height="13" />
               <span>{{ t('regionFilterLabel') }}: {{ getRegionDisplayName(selectedRegion, currentLang) }}</span>
-              <Icon icon="tabler:x" width="13" height="13" />
+              <ControlIcon name="close" :size="13" />
             </button>
           </div>
 
@@ -1320,14 +1321,14 @@ const handleOpenEditServer = async (server) => {
           <!-- 9-Dimension Sort Selector + Direction + Offline Last (Right-Anchored) -->
           <div
             data-toolbar-sort="true"
-            class="ml-auto flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-border/70 bg-card text-xs"
+            class="ml-auto flex h-8 max-w-full items-center overflow-hidden rounded-lg border border-border/70 bg-card text-xs"
           >
-            <button type="button" class="rounded-lg px-2 text-xs aria-pressed:bg-muted" :aria-pressed="faultsFirst"
+            <button type="button" class="h-full shrink-0 rounded-lg px-2 text-xs aria-pressed:bg-muted" :aria-pressed="faultsFirst"
               @click="faultsFirst = !faultsFirst">{{ t('faultsFirst') }}</button>
             <select
               :value="sortKey"
               :aria-label="t('sortLabel')"
-              class="h-full bg-transparent pl-2.5 pr-1 text-xs font-medium text-foreground focus:outline-none"
+              class="cf-select h-full min-w-0 bg-transparent pl-2.5 text-xs font-medium text-foreground focus:outline-none"
               @change="e => selectSortKey(e.target.value)"
             >
               <option v-for="opt in sortOptions" :key="opt.key" :value="opt.key" class="bg-popover text-popover-foreground">
@@ -1336,22 +1337,23 @@ const handleOpenEditServer = async (server) => {
             </select>
             <button
               type="button"
-              class="inline-flex h-full w-7 items-center justify-center border-l border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+              class="inline-flex h-full w-7 shrink-0 items-center justify-center border-l border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+              :aria-label="sortDir === 1 ? t('sortAsc') : t('sortDesc')"
               :title="sortDir === 1 ? t('sortAsc') : t('sortDesc')"
               @click="toggleSortDir"
             >
-              <Icon :icon="sortDir === 1 ? 'tabler:sort-ascending' : 'tabler:sort-descending'" width="15" height="15" />
+              <ControlIcon :name="sortDir === 1 ? 'ascending' : 'descending'" :size="15" />
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
+              class="inline-flex h-full shrink-0 items-center justify-center gap-1 border-l border-border/60 px-2 text-[11px] font-medium transition-colors"
               :class="offlineLast
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 : 'text-muted-foreground hover:bg-muted'"
               :title="t('offlineLast')"
               :disabled="faultsFirst" @click="offlineLast = !offlineLast"
             >
-              <Icon icon="tabler:arrow-bar-to-down" width="13" height="13" />
+              <ControlIcon name="bottom" :size="13" />
               <span class="hidden sm:inline">{{ t('offlineLast') }}</span>
             </button>
           </div>
@@ -1403,7 +1405,7 @@ const handleOpenEditServer = async (server) => {
             >
               <Icon icon="tabler:map-pin" width="13" height="13" />
               <span>{{ t('regionFilterLabel') }}: {{ getRegionDisplayName(selectedRegion, currentLang) }}</span>
-              <Icon icon="tabler:x" width="13" height="13" />
+              <ControlIcon name="close" :size="13" />
             </button>
           </div>
         </div>

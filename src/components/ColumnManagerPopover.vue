@@ -1,5 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
+import ControlIcon from './ui/ControlIcon.vue'
 import { usePopover } from '../composables/usePopover.js'
 import { computed, ref } from 'vue'
 import { currentLang, t } from '../utils/i18n.js'
@@ -87,7 +88,7 @@ const pinnedCount = computed(() =>
             :aria-label="t('close')"
             @click="open = false"
           >
-            <Icon icon="tabler:x" width="15" height="15" />
+            <ControlIcon name="close" :size="15" />
           </button>
         </div>
       </div>

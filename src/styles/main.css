@@ -96,7 +96,8 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     min-height: 100vh;
-    overflow-x: hidden;
+    min-height: 100dvh;
+    overflow-x: clip;
   }
 }
 
@@ -116,14 +117,24 @@
 /* Glass surface that automatically degrades cleanly when user disables backdrop blur */
 .emerald-surface {
   background-color: color-mix(in oklch, var(--card) 82%, transparent);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.emerald-header-blur {
+  transform: translateZ(0);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.perf-no-blur .emerald-surface,
+.perf-no-blur .emerald-header-blur {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 .perf-no-blur .emerald-surface:not([data-tone]),
 .perf-no-blur .emerald-header-blur {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   background-color: var(--card) !important;
 }
 
@@ -140,6 +151,24 @@
   .animate-pulse {
     animation: none !important;
   }
+}
+
+/* A CSS chevron follows the control's text color in both themes. */
+.cf-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 24px;
+  background-image:
+    linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%),
+    linear-gradient(-45deg, transparent 38%, currentColor 38% 62%, transparent 62%);
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  background-position: right 12px center, right 7px center;
+}
+.cf-select[data-latency-window-select] {
+  padding-right: 14px;
+  background-size: 4px 4px;
+  background-position: right 7px center, right 3px center;
 }
 
 .cf-dashboard { container: dashboard / inline-size; }
@@ -178,7 +207,13 @@
 .cf-extra button:disabled { opacity: .55; }
 .cf-touch-more { display: none; }
 @media (width < 768px) {
-  .cf-dashboard { padding: 8px clamp(8px, calc(5vw - 8px), 16px); }
+  .cf-dashboard { padding: 8px 12px; }
+  /* Keep editable controls above the iOS focus zoom threshold. */
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]),
+  textarea, select {
+    min-width: 0;
+    font-size: 16px;
+  }
   .cf-cards { gap: 10px; }
   .cf-header-actions {
     position: absolute;
@@ -192,18 +227,42 @@
     border-radius: 12px;
     box-shadow: 0 8px 24px #0002;
   }
-}
-@media (width < 768px), (pointer: coarse) {
-  :is(.cf-dashboard, .emerald-header-blur, .cf-popover, .cf-detail, [role="dialog"]) :is(button, a, select, summary, label, input[type="text"]) {
+  :where(.cf-dashboard, .emerald-header-blur, .cf-detail, [role="dialog"])
+  :is(button, a, select, summary, label, input[type="text"]):not(.cf-status, .cf-window) {
     min-inline-size: 44px;
     min-block-size: 44px;
     touch-action: manipulation;
   }
+  .cf-dashboard .cf-head button { min-inline-size: 0; }
   .cf-dashboard :is([role="group"], [data-toolbar-sort]) {
     height: auto;
     gap: 4px;
-    flex-wrap: wrap;
     max-width: 100%;
+  }
+  .cf-dashboard [role="group"] { flex-wrap: wrap; }
+}
+@media (width < 768px), (pointer: coarse) {
+  /* Extend vertically only so adjacent badges and tabs never steal side taps. */
+  button:is(.cf-status, .cf-window) {
+    position: relative;
+    touch-action: manipulation;
+  }
+  button:is(.cf-status, .cf-window)::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 44px;
+  }
+  .cf-window { min-width: 44px; }
+  .cf-popover :is(button, label),
+  .cf-head select,
+  .cf-grid-row [data-col="actions"] button,
+  .cf-summary .cf-more {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    touch-action: manipulation;
   }
   .cf-head > div { min-height: 52px; }
   .cf-table .cf-head :is([role="separator"],button[aria-label]) { display: none; }
@@ -219,7 +278,8 @@
     margin-inline: auto;
     width: min(320px, 100vw - 24px);
     max-width: none;
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px - env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
     z-index: 50;
@@ -359,6 +419,7 @@ body:not(.light) {
   scrollbar-width: none;
   mask-image: linear-gradient(to right, var(--start, black), black 16px, black calc(100% - 16px), var(--end, black));
 }
+.cf-chips::-webkit-scrollbar { display: none; }
 .cf-chips:is([data-edge="left"], [data-edge="both"]) { --start: transparent; }
 .cf-chips:is([data-edge="right"], [data-edge="both"]) { --end: transparent; }
 .cf-chips button {

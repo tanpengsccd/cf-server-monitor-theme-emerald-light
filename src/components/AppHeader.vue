@@ -1,5 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
+import ControlIcon from './ui/ControlIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAdminSession } from '../composables/useAdminSession.js'
@@ -61,12 +62,6 @@ onBeforeUnmount(() => {
   }
 })
 const faviconSrc = computed(() => getBackendStaticAssetUrl('favicon.ico', 0))
-
-const themeIcon = computed(() => {
-  if (themeMode.value === 'light') return 'tabler:sun'
-  if (themeMode.value === 'dark') return 'tabler:moon'
-  return 'tabler:contrast'
-})
 
 const themeTitle = computed(() => {
   if (themeMode.value === 'light') return t('themeLight')
@@ -133,8 +128,8 @@ const handleOpenAdmin = () => {
 </script>
 
 <template>
-  <header class="emerald-header-blur sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
-    <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-1 px-2 md:gap-3 md:px-4">
+  <header class="emerald-header-blur sticky top-0 z-40 border-b border-border/60 bg-background/95 md:bg-background/85">
+    <div class="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-1 px-3 md:gap-3 md:px-4">
       <div class="flex min-w-0 items-center gap-2">
         <!-- Mobile Sidebar Trigger (logged-in Admin Mode only) -->
         <button
@@ -144,7 +139,7 @@ const handleOpenAdmin = () => {
           :aria-label="t('sidebarExpand')"
           @click="mobileSidebarOpen = true"
         >
-          <Icon icon="tabler:menu-2" width="18" height="18" />
+          <ControlIcon name="menu" :size="18" />
         </button>
 
         <div class="flex min-w-0 items-center gap-2">
@@ -210,12 +205,12 @@ const handleOpenAdmin = () => {
         </div>
       </div>
 
-      <button type="button" class="grid shrink-0 place-items-center md:hidden" :aria-expanded="menuOpen"
+      <button type="button" class="inline-flex shrink-0 items-center justify-center md:hidden" :aria-expanded="menuOpen"
         :aria-label="t('rowMore')" aria-controls="header-actions" @click="menuOpen = !menuOpen">
-        <Icon icon="tabler:dots" width="20" height="20" />
+        <ControlIcon name="more" :size="20" />
       </button>
-      <div v-if="menuOpen" class="fixed inset-x-0 top-full h-screen md:hidden" @click="menuOpen = false" />
-      <div id="header-actions" class="cf-header-actions shrink-0 items-center gap-1.5 md:flex"
+      <div v-if="menuOpen" class="fixed inset-x-0 top-full h-screen supports-[height:100dvh]:h-dvh md:hidden" @click="menuOpen = false" />
+      <div id="header-actions" class="cf-header-actions shrink-0 items-center gap-1.5 whitespace-nowrap md:flex md:gap-1 lg:gap-1.5"
         :class="menuOpen ? 'flex' : 'hidden'" @keydown.esc="menuOpen = false">
         <!-- Settings Cmd+K Quick Search Trigger (Admin Mode) -->
         <button
@@ -226,7 +221,7 @@ const handleOpenAdmin = () => {
           @click="openSettingsPalette"
         >
           <Icon icon="tabler:search" width="14" height="14" />
-          <span class="pr-2">{{ t('cmdkTriggerPlaceholder') }}</span>
+          <span class="hidden pr-2 lg:inline">{{ t('cmdkTriggerPlaceholder') }}</span>
           <kbd class="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">⌘K</kbd>
         </button>
 
@@ -234,7 +229,7 @@ const handleOpenAdmin = () => {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
           :class="visitorPreviewMode
             ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
             : 'border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'"
@@ -242,7 +237,7 @@ const handleOpenAdmin = () => {
           @click="menuOpen = false; toggleVisitorPreview()"
         >
           <Icon :icon="visitorPreviewMode ? 'tabler:layout-dashboard' : 'tabler:eye'" width="15" height="15" />
-          <span class="hidden sm:inline">{{ visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview') }}</span>
+          <span class="hidden lg:inline">{{ visitorPreviewMode ? t('exitVisitorPreview') : t('visitorPreview') }}</span>
         </button>
 
         <!-- Local Browser Performance Switches -->
@@ -252,7 +247,7 @@ const handleOpenAdmin = () => {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:inline-flex"
+          class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:inline-flex"
           :title="t('themeOptionsTitle')"
           @click="menuOpen = false; showThemeOptions = true"
         >
@@ -273,19 +268,19 @@ const handleOpenAdmin = () => {
         <!-- Theme toggle -->
         <button
           type="button"
-          class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="themeTitle"
           :aria-label="themeTitle"
           @click="cycleThemeMode"
         >
-          <Icon :icon="themeIcon" width="17" height="17" />
+          <ControlIcon :name="themeMode" :size="17" />
         </button>
 
         <!-- In-SPA Admin Login / Back to Monitor Toggle (shown when not logged in) -->
         <button
           v-if="!isLoggedIn && isAdminLoginRoute"
           type="button"
-          class="inline-flex h-8 items-center gap-1 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('backHome')"
           @click="handleLogoClick"
         >
@@ -295,12 +290,12 @@ const handleOpenAdmin = () => {
         <button
           v-else-if="!isLoggedIn"
           type="button"
-          class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           :title="t('adminPanel')"
           :aria-label="t('adminPanel')"
           @click="menuOpen = false; handleOpenAdmin()"
         >
-          <Icon icon="tabler:settings" width="17" height="17" />
+          <ControlIcon name="settings" :size="17" />
         </button>
       </div>
     </div>

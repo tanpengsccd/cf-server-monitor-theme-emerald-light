@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
       class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-3 backdrop-blur-[3px] sm:p-4"
       @click.self="emit('close')"
     >
-      <div class="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card shadow-2xl">
+      <div class="flex max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card shadow-2xl">
         <div class="flex shrink-0 items-center justify-between border-b border-border/70 px-5 py-3.5">
           <div class="min-w-0">
             <h3 class="truncate text-sm font-bold text-foreground">{{ t('editBtn') }} · {{ form.name || server.name }}</h3>
@@ -419,7 +419,7 @@ onBeforeUnmount(() => {
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverCurrencyLabel') }}</label>
-              <select v-model="form.currency" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
+              <select v-model="form.currency" class="cf-select h-9 w-full rounded-lg border border-input bg-background pl-2 text-foreground focus:border-emerald-500 focus:outline-none">
                 <option v-for="c in CURRENCY_OPTIONS" :key="c.symbol" :value="c.symbol">{{ currencyLabel(c) }}</option>
               </select>
             </div>
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverBillingCycleLabel') }}</label>
-              <select v-model="form.billing_cycle" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
+              <select v-model="form.billing_cycle" class="cf-select h-9 w-full rounded-lg border border-input bg-background pl-2 text-foreground focus:border-emerald-500 focus:outline-none">
                 <option v-for="b in BILLING_CYCLES" :key="b.value" :value="b.value">{{ cycleLabel(b) }}</option>
               </select>
             </div>
@@ -460,7 +460,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <label class="mb-1 block font-medium text-foreground">{{ t('serverResetDayLabel') }}</label>
-              <select v-model.number="form.reset_day" class="h-9 w-full rounded-lg border border-input bg-background px-2 text-foreground focus:border-emerald-500 focus:outline-none">
+              <select v-model.number="form.reset_day" class="cf-select h-9 w-full rounded-lg border border-input bg-background pl-2 text-foreground focus:border-emerald-500 focus:outline-none">
                 <option :value="0">0</option>
                 <option v-for="d in 31" :key="d" :value="d">{{ d }}</option>
               </select>

@@ -165,7 +165,7 @@ const submit = async () => {
           </button>
         </div>
 
-        <div class="max-h-[68vh] space-y-3 overflow-y-auto px-5 py-4 text-xs">
+        <div class="max-h-[68vh] supports-[height:100dvh]:max-h-[68dvh] space-y-3 overflow-y-auto px-5 py-4 text-xs">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="rounded-xl border border-border/70 p-3">
               <label class="mb-1.5 flex cursor-pointer items-center gap-2 font-medium text-foreground">
@@ -188,7 +188,7 @@ const submit = async () => {
                 <input v-model="enabled.currency" type="checkbox" class="accent-emerald-600">
                 <span>{{ t('serverCurrencyLabel') }}</span>
               </label>
-              <select v-model="values.currency" :disabled="!enabled.currency" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground disabled:opacity-45">
+              <select v-model="values.currency" :disabled="!enabled.currency" class="cf-select h-8 w-full rounded-lg border border-input bg-background pl-2 text-foreground disabled:opacity-45">
                 <option v-for="c in CURRENCY_OPTIONS" :key="c.symbol" :value="c.symbol">{{ c.symbol }} {{ currentLang === 'zh' ? c.nameZh : c.nameEn }}</option>
               </select>
             </div>
@@ -198,7 +198,7 @@ const submit = async () => {
                 <input v-model="enabled.billing_cycle" type="checkbox" class="accent-emerald-600">
                 <span>{{ t('serverBillingCycleLabel') }}</span>
               </label>
-              <select v-model="values.billing_cycle" :disabled="!enabled.billing_cycle" class="h-8 w-full rounded-lg border border-input bg-background px-2 text-foreground disabled:opacity-45">
+              <select v-model="values.billing_cycle" :disabled="!enabled.billing_cycle" class="cf-select h-8 w-full rounded-lg border border-input bg-background pl-2 text-foreground disabled:opacity-45">
                 <option v-for="b in BILLING_CYCLES" :key="b.value" :value="b.value">{{ currentLang === 'zh' ? b.labelZh : b.labelEn }}</option>
               </select>
             </div>

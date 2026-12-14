@@ -1,5 +1,5 @@
 <script setup>
-import { Icon } from '@iconify/vue'
+import ControlIcon from './ControlIcon.vue'
 import { onBeforeUnmount, watch } from 'vue'
 import { t } from '../../utils/i18n.js'
 
@@ -51,7 +51,7 @@ onBeforeUnmount(() => {
       @click.self="close"
     >
       <div
-        class="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-emerald-500/20 bg-background text-foreground shadow-2xl shadow-emerald-950/20"
+        class="relative flex max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] w-full flex-col overflow-hidden rounded-xl border border-emerald-500/20 bg-background text-foreground shadow-2xl shadow-emerald-950/20"
         :class="maxWidthClass"
       >
         <div class="emerald-ambient pointer-events-none absolute inset-x-0 top-0 h-28 opacity-75" />
@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
               :title="t('close')"
               @click="close"
             >
-              <Icon icon="tabler:x" width="18" height="18" />
+              <ControlIcon name="close" :size="18" />
             </button>
           </div>
         </div>

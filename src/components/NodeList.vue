@@ -471,7 +471,7 @@ const handleHeaderSort = (col) => {
                 :data-latency-window-select="col.carrierKey"
                 :title="t('latencyWindowTip')"
                 :aria-label="`${getColumnLabel(col, sysConfig, t)} ${t('latencyWindowTip')}`"
-                class="h-5 cursor-pointer rounded border border-border/60 bg-background/70 px-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:border-emerald-500/50 hover:text-foreground focus:border-emerald-500 focus:outline-none"
+                class="cf-select h-5 w-14 cursor-pointer rounded border border-border/60 bg-background/70 pl-0.5 text-[10px] md:w-12 font-medium text-muted-foreground transition-colors hover:border-emerald-500/50 hover:text-foreground focus:border-emerald-500 focus:outline-none"
                 @click.stop
                 @change="e => { if (LATENCY_TIMEFRAMES.includes(e.target.value)) emit('change-latency-window', e.target.value) }"
               >

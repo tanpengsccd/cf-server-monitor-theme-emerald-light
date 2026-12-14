@@ -256,7 +256,7 @@ const handleSettingsParentClick = () => {
         <label class="mb-1 block text-[11px] font-medium text-muted-foreground">{{ t('adminSiteSelector') }}</label>
         <select
           v-model.number="selectedApiIndex"
-          class="h-8 w-full rounded-lg border border-input bg-background px-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+          class="cf-select h-8 w-full rounded-lg border border-input bg-background pl-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
         >
           <option v-for="(base, idx) in apiBases" :key="idx" :value="idx" class="bg-popover text-popover-foreground">
             [{{ idx }}] {{ base }}

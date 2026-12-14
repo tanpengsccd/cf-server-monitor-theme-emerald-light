@@ -57,7 +57,7 @@ const system = computed(() => {
         <template v-if="m.lines && lines.length">
           <div class="flex flex-wrap gap-1">
             <button v-for="w in LATENCY_TIMEFRAMES" :key="w" type="button" :aria-pressed="latencyWindow === w"
-              class="rounded-md px-2 aria-pressed:bg-muted" @click="emit('change-latency-window', w)">
+              class="cf-window rounded-md px-2 py-1.5 aria-pressed:bg-muted" @click="emit('change-latency-window', w)">
               {{ w === 'now' ? t('latencyWindowNow') : w }}
             </button>
           </div>

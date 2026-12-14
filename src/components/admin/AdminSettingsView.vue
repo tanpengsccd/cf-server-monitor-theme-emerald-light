@@ -638,7 +638,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex min-h-[calc(100vh-56px)] flex-col">
+  <div class="flex min-h-[calc(100vh-56px)] supports-[height:100dvh]:min-h-[calc(100dvh-56px)] flex-col">
     <div class="mx-auto w-full max-w-[880px] flex-1 space-y-5 px-4 py-6 pb-24 sm:px-6">
       <div v-if="loading" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
         <Icon icon="tabler:loader-2" width="18" height="18" class="animate-spin text-emerald-500" />
@@ -905,7 +905,7 @@ onMounted(() => {
                     <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgBotToken') }}</label>
                     <div class="relative">
                       <input v-model.trim="form.tg_bot_token" :type="secretVisible.tgToken ? 'text' : 'password'" autocomplete="off" placeholder="123456:ABC-DEF... / smtp://..." class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                      <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.tgToken = !secretVisible.tgToken">
+                      <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.tgToken = !secretVisible.tgToken">
                         <Icon :icon="secretVisible.tgToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                       </button>
                     </div>
@@ -1224,7 +1224,7 @@ onMounted(() => {
               <label class="mb-1.5 block font-medium text-foreground">Cloudflare API Token</label>
               <div class="relative">
                 <input v-model.trim="form.cloudflare_token" :type="secretVisible.cfToken ? 'text' : 'password'" autocomplete="off" placeholder="cfat_... / Bearer API Token" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.cfToken = !secretVisible.cfToken">
+                <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.cfToken = !secretVisible.cfToken">
                   <Icon :icon="secretVisible.cfToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                 </button>
               </div>
@@ -1452,7 +1452,7 @@ onMounted(() => {
                 <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }}</label>
                 <div class="relative">
                   <input v-model.trim="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" autocomplete="off" placeholder="0x4AAAAAAA..." class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                  <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
+                  <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
                     <Icon :icon="secretVisible.turnstileSecret ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                   </button>
                 </div>
@@ -1553,7 +1553,7 @@ onMounted(() => {
                 <label class="mb-1 block font-medium text-foreground">{{ t('secAppPassword') }}</label>
                 <div class="relative">
                   <input v-model="form.app_password" :type="secretVisible.appPassword ? 'text' : 'password'" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground">
-                  <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="secretVisible.appPassword = !secretVisible.appPassword">
+                  <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.appPassword = !secretVisible.appPassword">
                     <Icon :icon="secretVisible.appPassword ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                   </button>
                 </div>
@@ -1605,7 +1605,7 @@ onMounted(() => {
     </div>
 
     <!-- Sticky Bottom Frosted Glass Save Bar -->
-    <div class="emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 py-3 sm:px-6">
+    <div class="emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
       <div class="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3">
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
           <span class="size-2 rounded-full bg-emerald-500" />
