@@ -210,10 +210,33 @@ test('quota and removal failures cannot resurrect stale memory tickets or turn p
   assert.equal(getStoredTurnstileVerified(base), '')
 })
 
-test('standalone links discard search and hash parameters', () => {
+test('standalone links discard search, hash, credentials and reject unsafe schemes', () => {
   const location = new URL(second + '/app/?embed=1&key=value#/admin?private=value')
   assert.equal(getStandaloneUrl(location), second + '/app/')
   assert.equal(getStandaloneUrl(location, true), second + '/app/#/admin')
+  const withCreds = new URL('https://user:secret@embed.example.org/app/?token=1#/admin?k=v')
+  assert.equal(getStandaloneUrl(withCreds), 'https://embed.example.org/app/')
+  assert.equal(getStandaloneUrl({ href: 'javascript:alert(1)', origin: 'null', pathname: '' }), '')
+  assert.equal(getStandaloneUrl({ href: 'data:text/html,<h1>x</h1>', origin: 'null', pathname: '' }), '')
+  assert.equal(getStandaloneUrl({ href: 'about:srcdoc', origin: 'null', pathname: 'srcdoc' }), '')
+  assert.equal(getStandaloneUrl(null), '')
+})
+
+test('stale verified ticket is cleared when /api/config returns 200 with verified: false', async t => {
+  const local = storage()
+  const session = storage()
+  replaceGlobal(t, 'localStorage', { value: local })
+  replaceGlobal(t, 'sessionStorage', { value: session })
+  const base = origin + '/stale200'
+  setStoredTurnstileVerified('stale-ticket', base)
+  const calls = setup(t, [base], () => Response.json({ turnstile_enabled: true, verified: false }))
+  const [result] = await loadSiteConfigsOnce()
+  assert.equal(result.status, 200)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].headers['X-Turnstile-Verified'], 'stale-ticket')
+  assert.equal(getStoredTurnstileVerified(base), '')
+  assert.equal(local.values.size, 0)
+  assert.equal(session.values.size, 0)
 })
 
 test('failed script load can be retried', async t => {

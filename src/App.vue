@@ -95,7 +95,8 @@ const notifyEmbedReady = (extra = {}) => {
 
 const openStandaloneCurrentUrl = () => {
   if (typeof window === 'undefined') return
-  window.open(getStandaloneUrl(window.location, true), '_blank', 'noopener,noreferrer')
+  const url = getStandaloneUrl(window.location, true)
+  if (url) window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 const setWsStatus = (status) => {

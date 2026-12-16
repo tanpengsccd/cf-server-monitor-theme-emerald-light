@@ -20,7 +20,14 @@ export function isEmbeddedFrame() {
 
 // Rebuild from safe parts only. Both the page and hash can contain credentials.
 export function getStandaloneUrl(loc, admin = false) {
-  return loc.origin + loc.pathname + (admin ? '#/admin' : '')
+  if (!loc) return ''
+  try {
+    const parsed = new URL(loc.href || `${loc.origin || ''}${loc.pathname || ''}`)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+    return parsed.origin + parsed.pathname + (admin ? '#/admin' : '')
+  } catch {
+    return ''
+  }
 }
 
 export function normalizeEmbedTheme(raw) {

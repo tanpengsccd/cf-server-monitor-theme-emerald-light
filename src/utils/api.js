@@ -117,6 +117,9 @@ const fetchConfig = async (baseUrl, apiIndex) => {
     const enabled = isTruthyConfig(data.turnstile_enabled)
     setTurnstileEnabled(baseUrl, enabled)
     if (!enabled && !data.turnstile_verified) clearStoredTurnstile(baseUrl)
+    else if (verified && data.verified === false && !data.turnstile_verified && getStoredTurnstileVerified(baseUrl) === verified) {
+      setStoredTurnstileVerified('', baseUrl)
+    }
   }
   return { baseUrl, apiIndex, data, status, error }
 }

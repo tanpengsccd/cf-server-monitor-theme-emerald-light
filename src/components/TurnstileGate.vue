@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTheme } from '../composables/useTheme.js'
 import { getStandaloneUrl, isEmbeddedFrame } from '../utils/embed.js'
 import { t } from '../utils/i18n.js'
@@ -15,7 +15,8 @@ const emit = defineEmits(['verified'])
 
 const { isDark } = useTheme()
 const containerRef = ref(null)
-const errorMsg = ref('')
+const hasError = ref(false)
+const errorMsg = computed(() => (hasError.value ? t('turnstileError') : ''))
 const standaloneUrl = isEmbeddedFrame() ? getStandaloneUrl(window.location) : ''
 let widgetId = null
 let timer = null
@@ -33,12 +34,12 @@ const cleanup = () => {
 const mountWidget = async () => {
   cleanup()
   const current = attempt
-  errorMsg.value = ''
+  hasError.value = false
   let submitted = false
   const fail = () => {
     if (current !== attempt) return
     cleanup()
-    errorMsg.value = t('turnstileError')
+    hasError.value = true
   }
   try {
     const turnstile = await loadTurnstileScript()

@@ -26,7 +26,8 @@ const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const loading = ref(false)
-const errorMsg = ref('')
+const errorKey = ref('')
+const errorMsg = computed(() => (errorKey.value ? t(errorKey.value) : ''))
 const passkeyStatus = ref('')
 const passkeySupported = computed(() =>
   typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined'
@@ -94,9 +95,9 @@ onBeforeUnmount(() => {
 
 const handleSubmit = async () => {
   if (loading.value) return
-  errorMsg.value = ''
+  errorKey.value = ''
   if (requiresTurnstile.value && !turnstileToken.value) {
-    errorMsg.value = t('turnstileRequiredHint')
+    errorKey.value = 'turnstileRequiredHint'
     return
   }
   loading.value = true
@@ -107,7 +108,7 @@ const handleSubmit = async () => {
       turnstile_token: turnstileToken.value
     }, selectedApiIndex.value)
     if (res.error || !res.data?.token) {
-      errorMsg.value = t(loginErrorKey(res))
+      errorKey.value = loginErrorKey(res)
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -119,9 +120,9 @@ const handleSubmit = async () => {
 
 const handlePasskeyLogin = async () => {
   if (loading.value || !passkeySupported.value) return
-  errorMsg.value = ''
+  errorKey.value = ''
   if (requiresTurnstile.value && !turnstileToken.value) {
-    errorMsg.value = t('turnstileRequiredHint')
+    errorKey.value = 'turnstileRequiredHint'
     return
   }
   loading.value = true
@@ -140,7 +141,7 @@ const handlePasskeyLogin = async () => {
       }
     )
     if (optRes.error || !optRes.data?.options) {
-      errorMsg.value = t(loginErrorKey(optRes, true))
+      errorKey.value = loginErrorKey(optRes, true)
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -153,7 +154,7 @@ const handlePasskeyLogin = async () => {
       credential
     }, apiIndex, { includeAuth: false, triggerTurnstileHandler: false })
     if (verifyRes.error || !verifyRes.data?.token) {
-      errorMsg.value = t(loginErrorKey(verifyRes, true))
+      errorKey.value = loginErrorKey(verifyRes, true)
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -161,7 +162,7 @@ const handlePasskeyLogin = async () => {
     emit('logged-in', verifyRes.data.token)
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      errorMsg.value = t('adminPasskeyFailed')
+      errorKey.value = 'adminPasskeyFailed'
     }
     if (requiresTurnstile.value) resetLoginTurnstile()
   } finally {
@@ -236,7 +237,7 @@ const handlePasskeyLogin = async () => {
           <div id="emerald-admin-login-turnstile" />
         </div>
 
-        <p v-if="errorMsg" class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+        <p v-if="errorMsg" role="alert" class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
           {{ errorMsg }}
         </p>
 
