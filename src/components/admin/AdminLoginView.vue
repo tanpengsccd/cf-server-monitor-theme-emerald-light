@@ -3,7 +3,7 @@ import { Icon } from '@iconify/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAdminSession } from '../../composables/useAdminSession.js'
 import { useTheme } from '../../composables/useTheme.js'
-import { adminLogin, adminPost } from '../../utils/adminApi.js'
+import { adminLogin, adminPost, loginErrorKey } from '../../utils/adminApi.js'
 import { getApiBases, hasMultipleApiBases } from '../../utils/config.js'
 import { STORAGE } from '../../utils/constants.js'
 import { t } from '../../utils/i18n.js'
@@ -34,8 +34,10 @@ const passkeySupported = computed(() =>
 const requiresTurnstile = computed(() => Boolean(props.turnstileLoginEnabled && props.turnstileSiteKey))
 const turnstileToken = ref('')
 let turnstileWidgetId = null
+let widgetGeneration = 0
 
 const cleanupLoginTurnstile = () => {
+  widgetGeneration++
   if (turnstileWidgetId !== null && typeof window !== 'undefined' && window.turnstile) {
     try { window.turnstile.remove(turnstileWidgetId) } catch {}
   }
@@ -53,18 +55,22 @@ const resetLoginTurnstile = () => {
 const renderLoginTurnstile = async () => {
   cleanupLoginTurnstile()
   if (!requiresTurnstile.value) return
+  const generation = widgetGeneration
+  const updateToken = (token) => {
+    if (generation === widgetGeneration) turnstileToken.value = token
+  }
   try {
     await loadTurnstileScript()
     await nextTick()
     const el = document.getElementById('emerald-admin-login-turnstile')
-    if (!el || !window.turnstile) return
+    if (generation !== widgetGeneration || !el || !window.turnstile) return
     el.innerHTML = ''
     turnstileWidgetId = window.turnstile.render('#emerald-admin-login-turnstile', {
       sitekey: props.turnstileSiteKey,
       theme: isDark.value ? 'dark' : 'light',
-      callback: (token) => { turnstileToken.value = token },
-      'expired-callback': () => { turnstileToken.value = '' },
-      'error-callback': () => { turnstileToken.value = '' }
+      callback: updateToken,
+      'expired-callback': () => updateToken(''),
+      'error-callback': () => updateToken('')
     })
   } catch {
     // ignore
@@ -76,7 +82,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.turnstileLoginEnabled, props.turnstileSiteKey],
+  () => [props.turnstileLoginEnabled, props.turnstileSiteKey, selectedApiIndex.value],
   () => {
     renderLoginTurnstile()
   }
@@ -101,7 +107,7 @@ const handleSubmit = async () => {
       turnstile_token: turnstileToken.value
     }, selectedApiIndex.value)
     if (res.error || !res.data?.token) {
-      errorMsg.value = res.error || res.message || 'Login failed'
+      errorMsg.value = t(loginErrorKey(res))
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -119,20 +125,22 @@ const handlePasskeyLogin = async () => {
     return
   }
   loading.value = true
+  const apiIndex = selectedApiIndex.value
+  const token = turnstileToken.value
   passkeyStatus.value = 'preparing'
   try {
     const { startAuthentication } = await import('@simplewebauthn/browser')
     const optRes = await adminPost(
       { action: 'passkey_login_options' },
-      selectedApiIndex.value,
+      apiIndex,
       {
         includeAuth: false,
         triggerTurnstileHandler: false,
-        extraHeaders: turnstileToken.value ? { 'X-Turnstile-Token': turnstileToken.value } : null
+        extraHeaders: token ? { 'X-Turnstile-Token': token } : null
       }
     )
     if (optRes.error || !optRes.data?.options) {
-      errorMsg.value = optRes.error || 'Passkey unavailable'
+      errorMsg.value = t(loginErrorKey(optRes, true))
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -143,9 +151,9 @@ const handlePasskeyLogin = async () => {
       action: 'passkey_login_verify',
       challengeId,
       credential
-    }, selectedApiIndex.value, { includeAuth: false, triggerTurnstileHandler: false })
+    }, apiIndex, { includeAuth: false, triggerTurnstileHandler: false })
     if (verifyRes.error || !verifyRes.data?.token) {
-      errorMsg.value = verifyRes.error || 'Passkey verification failed'
+      errorMsg.value = t(loginErrorKey(verifyRes, true))
       if (requiresTurnstile.value) resetLoginTurnstile()
       return
     }
@@ -153,7 +161,7 @@ const handlePasskeyLogin = async () => {
     emit('logged-in', verifyRes.data.token)
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      errorMsg.value = err?.message || 'Passkey failed'
+      errorMsg.value = t('adminPasskeyFailed')
     }
     if (requiresTurnstile.value) resetLoginTurnstile()
   } finally {
@@ -179,6 +187,7 @@ const handlePasskeyLogin = async () => {
           <label class="mb-1.5 block text-xs font-medium text-foreground">{{ t('adminSiteSelector') }}</label>
           <select
             v-model.number="selectedApiIndex"
+            :disabled="loading"
             class="cf-select h-9 w-full rounded-lg border border-input bg-background pl-3 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
           >
             <option v-for="(base, idx) in apiBases" :key="idx" :value="idx" class="bg-popover text-popover-foreground">

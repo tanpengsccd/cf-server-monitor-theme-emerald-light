@@ -277,11 +277,19 @@ export const normalizeGithubTreeUrl = (value) => {
 export const adminPost = (payload, apiIndex = 0, options = {}) => {
   return http.postByIndex('/admin/api', payload, apiIndex, {
     includeAuth: true,
-    includeTurnstile: false,
     includeTurnstileVerified: true,
     autoRedirect: false,
     ...options
   })
+}
+
+export const loginErrorKey = ({ error, code, status, needsTurnstile }, passkey = false) => {
+  for (const value of [error, code]) {
+    if (['invalidCredentials', 'verificationFailed', 'missingCredentials'].includes(value)) return value
+  }
+  if (status === 403 || needsTurnstile) return 'verificationFailed'
+  if (status === 401 && !passkey && (!error || error === 'Unauthorized')) return 'invalidCredentials'
+  return passkey ? 'adminPasskeyFailed' : 'adminLoginFailed'
 }
 
 export const adminLogin = async ({ username, password, turnstile_token = '' }, apiIndex = 0) => {
@@ -291,7 +299,6 @@ export const adminLogin = async ({ username, password, turnstile_token = '' }, a
     password
   }, apiIndex, {
     includeAuth: false,
-    includeTurnstile: false,
     includeTurnstileVerified: true,
     autoRedirect: false,
     triggerTurnstileHandler: false,
@@ -340,7 +347,6 @@ export const adminUploadImage = async (file, type = 'bg', apiIndex = 0) => {
 export const adminDbAction = async (path, apiIndex = 0) => {
   return http.postByIndex(path, {}, apiIndex, {
     includeAuth: true,
-    includeTurnstile: false,
     includeTurnstileVerified: true,
     autoRedirect: false
   })
@@ -349,7 +355,6 @@ export const adminDbAction = async (path, apiIndex = 0) => {
 export const fetchThemeStoreCatalog = async (apiIndex = 0) => {
   const res = await http.getByIndex('/theme', apiIndex, {
     includeAuth: true,
-    includeTurnstile: false,
     autoRedirect: false
   })
   if (!res.error && res.data) {

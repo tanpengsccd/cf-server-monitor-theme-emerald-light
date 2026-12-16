@@ -8,10 +8,18 @@ import {
   STORAGE,
   TIME
 } from './constants.js'
-import { clearTurnstileCache, http, setGlobalTurnstileEnabled } from './http.js'
+import { http, setTurnstileEnabled } from './http.js'
 import { extractSampleMetrics } from './sampleMerge.js'
 import { normalizeTimestamp } from './time.js'
-import { isTruthyConfig } from './turnstile.js'
+import {
+  clearStoredTurnstile,
+  getStoredTurnstileToken,
+  getStoredTurnstileVerified,
+  isTruthyConfig,
+  setStoredTurnstileToken,
+  setStoredTurnstileVerified,
+  turnstileScope
+} from './turnstile.js'
 
 /**
  * STRICT COMPLIANCE WITH theme-ai-prompt.md:
@@ -85,48 +93,72 @@ export const getFlagRegionCode = (region) => {
 
 export const buildServerKey = (id, apiIndex = 0) => `${apiIndex}:${id}`
 
-/**
- * 1. GET /api/config — fetched once per lifecycle & cached in memory.
- * Only forced when completing an initial Turnstile verification challenge.
- */
-export const loadSiteConfigsOnce = async ({ forceVerify = false } = {}) => {
-  if (!forceVerify && cachedSiteConfigs) {
-    return cachedSiteConfigs
-  }
-  if (!forceVerify && pendingConfigPromise) {
-    return pendingConfigPromise
-  }
-
-  pendingConfigPromise = (async () => {
-    const results = await http.getAll('/api/config', {
-      includeAuth: true,
-      includeTurnstile: forceVerify,
-      includeTurnstileVerified: true,
-      forceTurnstile: forceVerify,
-      autoRedirect: false
-    })
-
-    const normalized = results.map((res, idx) => ({
-      apiIndex: idx,
-      baseUrl: res.baseUrl,
-      error: res.error || null,
-      status: res.status || 0,
-      data: res.data || null
-    }))
-
-    const anyTurnstile = normalized.some(item => isTruthyConfig(item.data?.turnstile_enabled))
-    setGlobalTurnstileEnabled(anyTurnstile)
-    if (!anyTurnstile) {
-      clearTurnstileCache()
-    }
-
-    cachedSiteConfigs = normalized
-    return normalized
-  })().finally(() => {
-    pendingConfigPromise = null
+// Config handles stale tickets before route-specific challenge handling, including /admin.
+const requestConfig = (baseUrl, apiIndex, extraHeaders = null) =>
+  http.getByIndex('/api/config', apiIndex, {
+    baseUrl,
+    autoRedirect: false,
+    triggerTurnstileHandler: false,
+    includeTurnstileVerified: false,
+    extraHeaders
   })
 
+const fetchConfig = async (baseUrl, apiIndex) => {
+  // Never replay an interrupted widget exchange on page load.
+  setStoredTurnstileToken('', baseUrl)
+  const verified = getStoredTurnstileVerified(baseUrl)
+  let result = await requestConfig(baseUrl, apiIndex, verified ? { 'X-Turnstile-Verified': verified } : null)
+  if (verified && result.status === 403) {
+    if (getStoredTurnstileVerified(baseUrl) === verified) setStoredTurnstileVerified('', baseUrl)
+    result = await requestConfig(baseUrl, apiIndex)
+  }
+  const { data = null, status, error = null } = result
+  if (data) {
+    const enabled = isTruthyConfig(data.turnstile_enabled)
+    setTurnstileEnabled(baseUrl, enabled)
+    if (!enabled && !data.turnstile_verified) clearStoredTurnstile(baseUrl)
+  }
+  return { baseUrl, apiIndex, data, status, error }
+}
+
+export const loadSiteConfigsOnce = async () => {
+  if (cachedSiteConfigs) return cachedSiteConfigs
+  if (!pendingConfigPromise) {
+    const pending = Promise.all(getApiBases().map(fetchConfig)).then(results => {
+      if (pendingConfigPromise === pending) {
+        cachedSiteConfigs = results
+        pendingConfigPromise = null
+      }
+      return results
+    })
+    pendingConfigPromise = pending
+  }
   return pendingConfigPromise
+}
+
+const exchanges = new Map()
+
+// Claim the one-shot token synchronously. Only the originating site may redeem it,
+// and concurrent callbacks for the same challenge share the response.
+export const exchangeTurnstileToken = (apiIndex, token) => {
+  const target = cachedSiteConfigs?.[apiIndex]
+  if (!target || !token) return Promise.resolve(false)
+  const { baseUrl } = target
+  const scope = turnstileScope(baseUrl)
+  const pending = exchanges.get(scope)
+  if (pending?.token === token) return pending.promise
+  if (pending || getStoredTurnstileToken(baseUrl) !== token) return Promise.resolve(false)
+  setStoredTurnstileToken('', baseUrl)
+  const promise = requestConfig(baseUrl, apiIndex, { 'X-Turnstile-Token': token })
+    .then(({ data }) => {
+      if (cachedSiteConfigs?.[apiIndex] !== target) return false
+      if (!data?.turnstile_verified && data?.verified !== true) return false
+      target.data = { ...target.data, ...data, verified: true }
+      return true
+    })
+    .finally(() => exchanges.delete(scope))
+  exchanges.set(scope, { token, promise })
+  return promise
 }
 
 export const updateCachedThemeOptions = (nextThemeOptions, apiIndex = 0) => {

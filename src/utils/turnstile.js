@@ -1,3 +1,4 @@
+import { getApiBaseByIndex, getApiBases } from './config.js'
 import { STORAGE } from './constants.js'
 
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
@@ -26,29 +27,66 @@ export const shouldRequireVisitorTurnstile = ({
   return Boolean(isPublicSite || isLoggedIn)
 }
 
-export const getStoredTurnstileVerified = () => {
+// Include the path for reverse proxies hosting several APIs on one origin.
+export const turnstileScope = (baseUrl = getApiBaseByIndex()) => {
+  const base = String(baseUrl).trim()
   try {
-    return localStorage.getItem(STORAGE.TURNSTILE_VERIFIED) || ''
+    const url = new URL(base, globalThis.location?.href)
+    return url.origin + url.pathname.replace(/\/+$/, '')
   } catch {
-    return ''
+    return base.replace(/\/+$/, '')
   }
 }
 
-export const setStoredTurnstileToken = (token) => {
-  try {
-    if (token) localStorage.setItem(STORAGE.TURNSTILE_TOKEN, token)
-  } catch {
-    // ignore
+const tickets = new Map()
+const stores = ['sessionStorage', 'localStorage']
+
+const readStorage = (key) => {
+  for (const name of stores) {
+    try {
+      const value = globalThis[name]?.getItem(key)
+      if (value) return value
+    } catch { /* Storage access itself can throw in an iframe. */ }
+  }
+  return ''
+}
+
+const syncStorage = (key, value) => {
+  for (const name of stores) {
+    try {
+      if (value) globalThis[name]?.setItem(key, value)
+      else globalThis[name]?.removeItem(key)
+    } catch { /* Memory stays authoritative even if removal fails. */ }
   }
 }
 
-export const clearStoredTurnstile = () => {
-  try {
-    localStorage.removeItem(STORAGE.TURNSTILE_TOKEN)
-    localStorage.removeItem(STORAGE.TURNSTILE_VERIFIED)
-  } catch {
-    // ignore
-  }
+const writeTicket = (kind, value, baseUrl) => {
+  const key = `${kind}:${turnstileScope(baseUrl)}`
+  tickets.set(key, value)
+  syncStorage(key, value)
+  syncStorage(kind, '')
+}
+
+const readTicket = (kind, baseUrl) => {
+  const scope = turnstileScope(baseUrl)
+  const key = `${kind}:${scope}`
+  if (tickets.has(key)) return tickets.get(key)
+  // An unscoped legacy ticket has no reliable owner in a multi-site deployment.
+  const bases = getApiBases()
+  const legacy = bases.length === 1 && turnstileScope(bases[0]) === scope ? readStorage(kind) : ''
+  const value = readStorage(key) || legacy
+  writeTicket(kind, value, baseUrl)
+  return value
+}
+
+export const getStoredTurnstileVerified = baseUrl => readTicket(STORAGE.TURNSTILE_VERIFIED, baseUrl)
+export const getStoredTurnstileToken = baseUrl => readTicket(STORAGE.TURNSTILE_TOKEN, baseUrl)
+export const setStoredTurnstileToken = (token, baseUrl) => writeTicket(STORAGE.TURNSTILE_TOKEN, token || '', baseUrl)
+export const setStoredTurnstileVerified = (verified, baseUrl) => writeTicket(STORAGE.TURNSTILE_VERIFIED, verified || '', baseUrl)
+
+export const clearStoredTurnstile = (baseUrl) => {
+  setStoredTurnstileToken('', baseUrl)
+  setStoredTurnstileVerified('', baseUrl)
 }
 
 export const loadTurnstileScript = () => {
@@ -62,12 +100,22 @@ export const loadTurnstileScript = () => {
     script.src = TURNSTILE_SCRIPT_SRC
     script.async = true
     script.defer = true
-    script.onload = () => resolve(window.turnstile)
-    script.onerror = (err) => {
-      scriptPromise = null
-      reject(err)
+    const timer = setTimeout(() => fail(), 15_000)
+    const fail = () => {
+      clearTimeout(timer)
+      script.remove()
+      reject(new Error('Turnstile unavailable'))
     }
+    script.onload = () => {
+      clearTimeout(timer)
+      if (window.turnstile) resolve(window.turnstile)
+      else fail()
+    }
+    script.onerror = fail
     document.head.appendChild(script)
+  }).catch(error => {
+    scriptPromise = null
+    throw error
   })
 
   return scriptPromise

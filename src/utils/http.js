@@ -1,5 +1,11 @@
 import { buildAdminEntryUrl, getApiBaseByIndex, getApiBases } from './config.js'
 import { STORAGE } from './constants.js'
+import {
+  clearStoredTurnstile,
+  getStoredTurnstileVerified,
+  setStoredTurnstileVerified,
+  turnstileScope
+} from './turnstile.js'
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
 
@@ -11,15 +17,15 @@ const DEFAULT_ERROR_MESSAGES = {
   500: 'Internal Server Error'
 }
 
-let turnstileEnabledGlobal = false
+const gatedSites = new Set()
 let turnstileChallengeHandler = null
 let unauthorizedRedirectInFlight = false
 
-export const setGlobalTurnstileEnabled = (enabled) => {
-  turnstileEnabledGlobal = Boolean(enabled)
+export const setTurnstileEnabled = (baseUrl, enabled) => {
+  const scope = turnstileScope(baseUrl)
+  if (enabled) gatedSites.add(scope)
+  else gatedSites.delete(scope)
 }
-
-export const isGlobalTurnstileEnabled = () => turnstileEnabledGlobal
 
 export const registerTurnstileChallengeHandler = (handler) => {
   turnstileChallengeHandler = typeof handler === 'function' ? handler : null
@@ -33,25 +39,12 @@ const safeGetStorage = (key) => {
   }
 }
 
-const safeSetStorage = (key, value) => {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
-  } catch {
-    // ignore
-  }
-}
-
 const safeRemoveStorage = (key) => {
   try {
     if (typeof localStorage !== 'undefined') localStorage.removeItem(key)
   } catch {
     // ignore
   }
-}
-
-export const clearTurnstileCache = () => {
-  safeRemoveStorage(STORAGE.TURNSTILE_TOKEN)
-  safeRemoveStorage(STORAGE.TURNSTILE_VERIFIED)
 }
 
 export const redirectToAdminLogin = (apiIndex = 0) => {
@@ -62,9 +55,8 @@ export const redirectToAdminLogin = (apiIndex = 0) => {
 
 const createHeaders = ({
   includeAuth = true,
-  includeTurnstile = true,
   includeTurnstileVerified = true,
-  forceTurnstile = false
+  baseUrl
 } = {}) => {
   const headers = {
     'Content-Type': 'application/json'
@@ -77,20 +69,9 @@ const createHeaders = ({
     }
   }
 
-  // Strictly obey theme-ai-prompt.md:
-  // - If turnstile_enabled is false and no cached turnstile_verified exists, send zero Turnstile headers.
-  // - If a cached turnstile_verified exists from a prior verified session, send X-Turnstile-Verified
-  //   on initial /api/config so page reloads never re-trigger Turnstile.
-  const verified = includeTurnstileVerified ? safeGetStorage(STORAGE.TURNSTILE_VERIFIED) : ''
-  const shouldAttachTurnstile = forceTurnstile || turnstileEnabledGlobal
-  if (verified) {
-    headers['X-Turnstile-Verified'] = verified
-  } else if (shouldAttachTurnstile && includeTurnstile) {
-    const token = safeGetStorage(STORAGE.TURNSTILE_TOKEN)
-    if (token) {
-      headers['X-Turnstile-Token'] = token
-    }
-  }
+  // Single-use tokens are passed explicitly by the requesting widget only.
+  const verified = includeTurnstileVerified && getStoredTurnstileVerified(baseUrl)
+  if (verified) headers['X-Turnstile-Verified'] = verified
 
   return headers
 }
@@ -108,45 +89,41 @@ const doFetch = async (url, init, timeoutMs = null) => {
   }
 }
 
-const handleResponse = async (res, { autoRedirect = true, apiIndex = 0, triggerTurnstileHandler = true } = {}) => {
-  if (res.status === 401) {
-    safeRemoveStorage(STORAGE.JWT_TOKEN)
-    if (autoRedirect) {
-      redirectToAdminLogin(apiIndex)
+const handleResponse = async (res, { autoRedirect, apiIndex, baseUrl, triggerTurnstileHandler, headers, method }) => {
+  if (!res.ok) {
+    const status = res.status
+    const payload = await res.json().catch(() => null)
+    const result = {
+      error: payload?.error || DEFAULT_ERROR_MESSAGES[status] || 'Request failed',
+      code: payload?.code || status,
+      message: payload?.message || null,
+      status
     }
-    return { error: DEFAULT_ERROR_MESSAGES[401], status: 401 }
-  }
-
-  if (res.status === 403) {
-    if (triggerTurnstileHandler) {
-      clearTurnstileCache()
-      if (turnstileChallengeHandler) {
-        turnstileChallengeHandler()
+    if (status === 401) {
+      safeRemoveStorage(STORAGE.JWT_TOKEN)
+      if (autoRedirect) redirectToAdminLogin(apiIndex)
+    }
+    if (status === 403) {
+      const sent = headers['X-Turnstile-Verified'] || ''
+      const explicit = payload?.needsTurnstile || [result.error, result.code].some(
+        value => ['verificationFailed', 'turnstileRequired', 'verificationRequired'].includes(value)
+      )
+      const generic = result.error === DEFAULT_ERROR_MESSAGES[403] && Number(result.code) === 403
+      const gatedRead = method === 'GET' && (sent || gatedSites.has(turnstileScope(baseUrl)))
+      result.needsTurnstile = Boolean(explicit || (generic && (!triggerTurnstileHandler || gatedRead)))
+      // Ignore late failures from requests sent before a newer ticket was issued.
+      if (triggerTurnstileHandler && result.needsTurnstile && sent === getStoredTurnstileVerified(baseUrl)) {
+        clearStoredTurnstile(baseUrl)
+        turnstileChallengeHandler?.(apiIndex)
       }
     }
-    return { error: DEFAULT_ERROR_MESSAGES[403], status: 403, needsTurnstile: true }
-  }
-
-  if (!res.ok) {
-    let errorMessage = DEFAULT_ERROR_MESSAGES[res.status] || 'Request failed'
-    let errorCode = res.status
-    let messageKey = null
-    try {
-      const payload = await res.json()
-      if (payload?.message) messageKey = payload.message
-      if (payload?.error) errorMessage = payload.error
-      if (payload?.code) errorCode = payload.code
-    } catch {
-      // ignore
-    }
-    return { error: errorMessage, code: errorCode, status: res.status, message: messageKey }
+    return result
   }
 
   try {
     const data = await res.json()
     if (data && typeof data === 'object' && data.turnstile_verified) {
-      safeSetStorage(STORAGE.TURNSTILE_VERIFIED, String(data.turnstile_verified))
-      safeRemoveStorage(STORAGE.TURNSTILE_TOKEN)
+      setStoredTurnstileVerified(String(data.turnstile_verified), baseUrl)
     }
     return { data, status: res.status }
   } catch {
@@ -157,9 +134,7 @@ const handleResponse = async (res, { autoRedirect = true, apiIndex = 0, triggerT
 const request = async (method, url, body = null, options = {}) => {
   const {
     includeAuth = true,
-    includeTurnstile = true,
     includeTurnstileVerified = true,
-    forceTurnstile = false,
     autoRedirect = true,
     triggerTurnstileHandler = true,
     extraHeaders = null,
@@ -172,9 +147,8 @@ const request = async (method, url, body = null, options = {}) => {
   const headers = {
     ...createHeaders({
       includeAuth,
-      includeTurnstile,
       includeTurnstileVerified,
-      forceTurnstile
+      baseUrl: base
     }),
     ...(extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {})
   }
@@ -187,7 +161,7 @@ const request = async (method, url, body = null, options = {}) => {
       credentials: 'include'
     }, timeoutMs)
     return {
-      ...(await handleResponse(res, { autoRedirect, apiIndex, triggerTurnstileHandler })),
+      ...(await handleResponse(res, { autoRedirect, apiIndex, baseUrl: base, triggerTurnstileHandler, headers, method })),
       baseUrl: base,
       apiIndex
     }

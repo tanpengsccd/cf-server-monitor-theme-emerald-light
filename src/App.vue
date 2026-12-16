@@ -10,7 +10,7 @@ import { applyServerClientDefaults } from './composables/useClientPreferences.js
 import { applyServerPerfDefaults } from './composables/usePerformanceSettings.js'
 import { applyDefaultTheme, applyEmbedThemeOverride, useTheme } from './composables/useTheme.js'
 import { applyServerThemeOptions } from './composables/useThemeOptions.js'
-import { loadSiteConfigsOnce, normalizeLiveSocketTimeoutMinutes, resetConfigCache } from './utils/api.js'
+import { exchangeTurnstileToken, loadSiteConfigsOnce, normalizeLiveSocketTimeoutMinutes, resetConfigCache } from './utils/api.js'
 import { getInitialTitle, hasMultipleApiBases } from './utils/config.js'
 import { DEFAULT_SITE_TITLE } from './utils/constants.js'
 import {
@@ -18,6 +18,7 @@ import {
   EMBED_MSG_PING,
   EMBED_MSG_READY,
   EMBED_MSG_THEME,
+  getStandaloneUrl,
   isAdminEmbedBlocked,
   isEmbeddedFrame,
   isOriginAllowed,
@@ -48,10 +49,12 @@ const {
 const configLoaded = ref(false)
 const configError = ref('')
 const isPublicSite = ref(true)
-const turnstileEnabled = ref(false)
-const turnstileVerified = ref(false)
-const turnstileSiteKey = ref('')
-const turnstileLoginEnabled = ref(false)
+const siteConfigs = ref([])
+const loginConfig = computed(() => siteConfigs.value[selectedApiIndex.value]?.data)
+const turnstileSiteKey = computed(() => String(loginConfig.value?.turnstile_site_key || '').trim())
+const turnstileLoginEnabled = computed(() =>
+  isTruthyConfig(loginConfig.value?.turnstile_login_enabled) || isTruthyConfig(loginConfig.value?.turnstile_enabled)
+)
 const siteTitle = ref(getInitialTitle() || DEFAULT_SITE_TITLE)
 const serverVersion = ref('')
 const isLoggedIn = ref(false)
@@ -92,7 +95,7 @@ const notifyEmbedReady = (extra = {}) => {
 
 const openStandaloneCurrentUrl = () => {
   if (typeof window === 'undefined') return
-  window.open(window.location.href.replace(/([?&])embed=[^&]*&?/i, '$1').replace(/[?&]$/, ''), '_blank', 'noopener,noreferrer')
+  window.open(getStandaloneUrl(window.location, true), '_blank', 'noopener,noreferrer')
 }
 
 const setWsStatus = (status) => {
@@ -110,10 +113,7 @@ const applyConfigResults = (configs) => {
   serverVersion.value = valid.map(c => c.data.version).filter(Boolean).join(' / ')
   isLoggedIn.value = valid.some(c => Boolean(c.data.authorization))
   wsTimeoutMinutes.value = normalizeLiveSocketTimeoutMinutes(primary.frontend_ws_timeout_minutes)
-  turnstileEnabled.value = isTruthyConfig(primary.turnstile_enabled)
-  turnstileVerified.value = primary.verified === true
-  turnstileSiteKey.value = String(primary.turnstile_site_key || '').trim()
-  turnstileLoginEnabled.value = isTruthyConfig(primary.turnstile_login_enabled) || turnstileEnabled.value
+  siteConfigs.value = [...configs]
   embedAllowedOrigins.value = Array.isArray(primary.embed_allowed_origins) ? primary.embed_allowed_origins : []
   adminEmbedAllowedOrigins.value = Array.isArray(primary.admin_embed_allowed_origins) ? primary.admin_embed_allowed_origins : []
 
@@ -152,39 +152,47 @@ const applyConfigResults = (configs) => {
   return true
 }
 
-const visitorTurnstileRequired = computed(() =>
-  shouldRequireVisitorTurnstile({
+// A detail route consumes just one API. The merged dashboard can require
+// several independent challenges, each with its own site key and token.
+const challengeSite = computed(() => {
+  const sites = siteConfigs.value
+  const required = site => shouldRequireVisitorTurnstile({
     configLoaded: configLoaded.value,
-    turnstileEnabled: turnstileEnabled.value,
-    turnstileVerified: turnstileVerified.value,
+    turnstileEnabled: isTruthyConfig(site?.data?.turnstile_enabled),
+    turnstileVerified: site?.data?.verified === true,
     isAdminRoute: isAdminRoute.value,
     isPublicSite: isPublicSite.value,
     isLoggedIn: isLoggedIn.value
   })
-)
+  const detail = route.name === 'server-detail'
+  const index = Number.parseInt(route.query.apiIndex, 10)
+  const preferred = sites[index] || sites[detail ? 0 : selectedApiIndex.value]
+  if (required(preferred)) return preferred
+  return detail ? null : sites.find(required)
+})
 
-const needsTurnstile = computed(() => visitorTurnstileRequired.value && Boolean(turnstileSiteKey.value))
+const challengeKey = computed(() => String(challengeSite.value?.data?.turnstile_site_key || '').trim())
 const effectiveConfigError = computed(() =>
-  configError.value || (visitorTurnstileRequired.value && !turnstileSiteKey.value
+  configError.value || (challengeSite.value && !challengeKey.value
     ? 'Turnstile is enabled but site key is missing.'
     : '')
 )
 
-const bootstrap = async ({ forceVerify = false } = {}) => {
+const bootstrap = async () => {
   configError.value = ''
-  const configs = await loadSiteConfigsOnce({ forceVerify })
-  const loaded = applyConfigResults(configs)
-  configLoaded.value = loaded
-  if (loaded && forceVerify && !needsTurnstile.value && !effectiveConfigError.value) {
-    routeRefreshKey.value += 1
-  }
+  configLoaded.value = applyConfigResults(await loadSiteConfigsOnce())
+}
+
+const retryConfig = () => {
+  resetConfigCache()
+  return bootstrap()
 }
 
 const onAdminLoggedIn = async () => {
   resetConfigCache()
   visitorPreviewMode.value = false
   navigateAdmin('servers')
-  await bootstrap({ forceVerify: false })
+  await bootstrap()
   isLoggedIn.value = true
   routeRefreshKey.value += 1
 }
@@ -199,7 +207,7 @@ const onAdminLogout = async () => {
   isLoggedIn.value = false
   visitorPreviewMode.value = false
   resetConfigCache()
-  await bootstrap({ forceVerify: false })
+  await bootstrap()
   routeRefreshKey.value += 1
 }
 
@@ -219,17 +227,22 @@ provide('appState', {
   onAdminLogout
 })
 
-const handleTurnstileVerified = async () => {
-  await bootstrap({ forceVerify: true })
+const handleTurnstileVerified = async (token, fail) => {
+  const site = challengeSite.value
+  if (!site || !(await exchangeTurnstileToken(site.apiIndex, token))) {
+    fail()
+    return
+  }
+  applyConfigResults(await loadSiteConfigsOnce())
+  if (!challengeSite.value && !isAdminRoute.value) routeRefreshKey.value += 1
 }
 
-registerTurnstileChallengeHandler(() => {
+registerTurnstileChallengeHandler(apiIndex => {
   if (isAdminRoute.value) return
-  turnstileVerified.value = false
-  turnstileEnabled.value = true
-  if (!turnstileSiteKey.value) {
-    resetConfigCache()
-    bootstrap({ forceVerify: false })
+  const site = siteConfigs.value[apiIndex]
+  if (site?.data) {
+    site.data.verified = false
+    site.data.turnstile_enabled = true
   }
 })
 
@@ -279,7 +292,7 @@ onMounted(() => {
     window.addEventListener('message', handleParentMessage)
     window.addEventListener('keydown', handleEmbedKeydown)
   }
-  bootstrap({ forceVerify: false }).then(() => {
+  bootstrap().then(() => {
     if (showApp.value) {
       notifyEmbedReady()
     }
@@ -287,13 +300,14 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  registerTurnstileChallengeHandler(null)
   if (embeddedFrame) {
     window.removeEventListener('message', handleParentMessage)
     window.removeEventListener('keydown', handleEmbedKeydown)
   }
 })
 
-const showApp = computed(() => configLoaded.value && !needsTurnstile.value && !effectiveConfigError.value && !adminEmbedBlocked.value)
+const showApp = computed(() => configLoaded.value && !challengeSite.value && !effectiveConfigError.value && !adminEmbedBlocked.value)
 const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLoggedIn.value && !visitorPreviewMode.value)
 </script>
 
@@ -346,8 +360,10 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
 
       <!-- Turnstile Verification Gate (only when turnstile_enabled === true && !verified) -->
       <TurnstileGate
-        v-else-if="needsTurnstile && turnstileSiteKey"
-        :site-key="turnstileSiteKey"
+        v-else-if="challengeSite && challengeKey"
+        :key="challengeSite.apiIndex"
+        :site-key="challengeKey"
+        :base-url="challengeSite.baseUrl"
         @verified="handleTurnstileVerified"
       />
 
@@ -365,7 +381,7 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
           <button
             type="button"
             class="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
-            @click="bootstrap({ forceVerify: false })"
+            @click="retryConfig"
           >
             {{ t('retry') }}
           </button>
