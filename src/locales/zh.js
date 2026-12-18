@@ -493,6 +493,9 @@ export default {
   pingNodesLookupTip: '前往 zstaticcdn.com 查找各地区与运营商测试节点',
 
   // API / MCP 4-Card Console
+  apiRootLabel: '面板 / API 根地址（uTools）',
+  apiCopyAddress: '复制地址',
+  apiCopyFailed: '复制失败，请手动复制',
   apiMcpQuickTitle: '快速连接与客户端配置',
   apiMcpQuickDesc: '支持 MCP Streamable HTTP（OAuth 2.1 / Bearer Token）与标准 OpenAPI 3.1 REST API v1 接入',
   apiMcpCopyHttpBtn: '复制 HTTP 配置',

@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, h, inject, nextTick, onMounted, watch }
 import { useRoute, useRouter } from 'vue-router'
 import AdminLoginView from '../components/admin/AdminLoginView.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
-import { areAdminRouteQueriesEqual, buildAdminRouteQuery } from '../utils/adminApi.js'
+import { areAdminRouteQueriesEqual, buildAdminRouteQuery, buildConsumedTokenQuery, parseTokenPrefill, resolveAdminTab } from '../utils/adminApi.js'
 import { isChunkLoadError, tryAutoReloadForChunkError } from '../utils/chunkRecovery.js'
 import { t } from '../utils/i18n.js'
 
@@ -67,7 +67,7 @@ const {
   navigateAdmin
 } = useAdminSession()
 
-const VALID_TABS = new Set(['servers', 'settings', 'apiMcp', 'database', 'themeStore'])
+const tokenPrefill = computed(() => parseTokenPrefill(route.query))
 const VALID_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
 
 const isLoggedIn = computed(() => Boolean(appState.isLoggedIn.value))
@@ -91,8 +91,10 @@ const syncQueryToSession = () => {
       activeAdminTab.value = 'servers'
       return
     }
-    if (typeof q.tab === 'string' && VALID_TABS.has(q.tab)) {
-      activeAdminTab.value = q.tab
+    const tab = resolveAdminTab(q.tab)
+    if (tab) {
+      if (q.tab === 'api_tokens' || tokenPrefill.value) visitorPreviewMode.value = false
+      activeAdminTab.value = tab
     }
     if (typeof q.section === 'string' && VALID_SECTIONS.has(q.section)) {
       activeSettingsSection.value = q.section
@@ -104,7 +106,15 @@ const syncQueryToSession = () => {
   }
 }
 
+const consumeTokenPrefill = () => {
+  router.replace({
+    path: '/admin',
+    query: buildConsumedTokenQuery(route.query, selectedApiIndex.value)
+  })
+}
+
 const syncSessionToQuery = () => {
+  if (tokenPrefill.value && activeAdminTab.value === 'apiMcp') return
   if (syncingFromRoute || !isLoggedIn.value || route.path !== '/admin') return
   const nextQuery = buildAdminRouteQuery(route.query, {
     tab: activeAdminTab.value,
@@ -154,6 +164,8 @@ const handleLoggedIn = async () => {
         />
         <AdminApiMcpView
           v-else-if="activeAdminTab === 'apiMcp'"
+          :prefill="tokenPrefill"
+          @prefilled="consumeTokenPrefill"
           :api-index="selectedApiIndex"
         />
         <AdminDatabaseView

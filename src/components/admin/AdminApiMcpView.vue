@@ -1,8 +1,8 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
-import { adminPost, copyTextToClipboard } from '../../utils/adminApi.js'
+import { adminPost, buildTokenUrls, copyTextToClipboard } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { t } from '../../utils/i18n.js'
 import SegmentedControl from './SegmentedControl.vue'
@@ -15,9 +15,18 @@ const EXPIRE_DAY_OPTIONS = [
 ]
 
 const props = defineProps({
+  prefill: { type: Object, default: null },
   apiIndex: { type: Number, default: 0 }
 })
 
+const emit = defineEmits(['prefilled'])
+const urls = buildTokenUrls(window.location.origin)
+const addresses = computed(() => [
+  [t('apiRootLabel'), urls.root],
+  ['REST API v1', urls.rest],
+  ['MCP', urls.mcp]
+])
+const nameInput = ref(null)
 const loading = ref(false)
 const busy = ref(false)
 const tokens = ref([])
@@ -61,6 +70,8 @@ const loadAll = async () => {
 const copyVal = async (val) => {
   if (await copyTextToClipboard(val)) {
     showAdminToast(t('copiedBtn'), 'success')
+  } else {
+    showAdminToast(t('apiCopyFailed'), 'error')
   }
 }
 
@@ -151,12 +162,26 @@ const formatTime = (ms) => {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString([], { hour12: false })
 }
 
+const applyPrefill = async () => {
+  if (!props.prefill || !nameInput.value) return
+  newName.value = props.prefill.name
+  newScope.value = props.prefill.scope
+  issuePassword.value = ''
+  await nextTick()
+  if (!nameInput.value || !props.prefill) return
+  nameInput.value.focus({ preventScroll: true })
+  nameInput.value.scrollIntoView({ block: 'center' })
+  emit('prefilled')
+}
+
+onMounted(applyPrefill)
+watch(() => props.prefill, applyPrefill)
 watch(() => props.apiIndex, loadAll)
 onMounted(loadAll)
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-[1160px] space-y-5 px-4 py-6 sm:px-6">
+  <div class="mx-auto w-full max-w-[1160px] space-y-5 py-4 sm:px-6 sm:py-6">
     <!-- Card 1: Quick Connect & Client Config (Full Width) -->
     <section class="rounded-xl border border-border bg-card p-5 text-xs">
       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -205,10 +230,22 @@ onMounted(loadAll)
           <h2 class="text-sm font-bold text-foreground">{{ t('apiMcpTokensTitle') }}</h2>
           <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">{{ tokens.length }}</span>
         </div>
-        <button type="button" :disabled="loading" class="inline-flex h-7 items-center gap-1 rounded-lg border border-border px-2.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground" @click="loadAll">
+        <button type="button" :disabled="loading" class="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 sm:h-7 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground" @click="loadAll">
           <Icon icon="tabler:refresh" width="13" height="13" :class="loading ? 'animate-spin' : ''" />
-          <span>{{ t('refreshCacheBtn') }}</span>
+          <span class="sr-only sm:not-sr-only">{{ t('refreshCacheBtn') }}</span>
         </button>
+      </div>
+
+      <div class="mb-3 divide-y divide-border rounded-lg border border-border bg-muted/40 px-3">
+        <div v-for="[label, url] in addresses" :key="url" class="flex items-center gap-2 py-1.5">
+          <div class="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+            <span class="block shrink-0 text-[11px] text-muted-foreground sm:w-40">{{ label }}</span>
+            <code class="break-all font-mono text-foreground">{{ url }}</code>
+          </div>
+          <button type="button" :aria-label="t('copyBtn') + ' ' + label" class="inline-flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-foreground hover:bg-muted" @click="copyVal(url)">
+            <Icon icon="tabler:copy" width="14" height="14" />{{ t('copyBtn') }}
+          </button>
+        </div>
       </div>
 
       <p v-if="!tokens.length && !loading" class="py-6 text-center text-muted-foreground">{{ t('apiMcpTokensEmpty') }}</p>
@@ -288,7 +325,9 @@ onMounted(loadAll)
         <div>
           <label class="mb-1.5 block font-medium text-muted-foreground">{{ t('apiMcpTokenNameLabel') }}</label>
           <input
+            ref="nameInput"
             v-model.trim="newName"
+            :aria-label="t('apiMcpTokenNameLabel')"
             type="text"
             :placeholder="t('apiMcpTokenNamePlaceholder')"
             class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none"
@@ -302,6 +341,7 @@ onMounted(loadAll)
               type="button"
               class="h-7 rounded-md font-medium transition-colors"
               :class="newScope === 'read' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              :aria-pressed="newScope === 'read'"
               @click="newScope = 'read'"
             >
               {{ t('apiMcpScopeRead') }}
@@ -310,6 +350,7 @@ onMounted(loadAll)
               type="button"
               class="h-7 rounded-md font-medium transition-colors"
               :class="newScope === 'full' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              :aria-pressed="newScope === 'full'"
               @click="newScope = 'full'"
             >
               {{ t('apiMcpScopeFull') }}
@@ -348,6 +389,15 @@ onMounted(loadAll)
             <button type="button" class="shrink-0 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white" @click="copyVal(createdPlaintext)">
               {{ t('copyBtn') }}
             </button>
+          </div>
+          <div class="mt-2 border-t border-emerald-500/30 pt-2">
+            <span class="text-[11px] text-muted-foreground">{{ t('apiRootLabel') }}</span>
+            <div class="flex items-center justify-between gap-2">
+              <code class="break-all font-mono text-[11px] text-foreground">{{ urls.root }}</code>
+              <button type="button" class="shrink-0 rounded border border-emerald-500/40 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300" @click="copyVal(urls.root)">
+                {{ t('apiCopyAddress') }}
+              </button>
+            </div>
           </div>
         </div>
 

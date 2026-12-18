@@ -188,6 +188,28 @@ export const buildCloudflareTurnstileDashboardUrl = (accountId = '') => {
 const VALID_ADMIN_TABS = new Set(['servers', 'settings', 'apiMcp', 'database', 'themeStore'])
 const VALID_SETTINGS_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
 
+export const resolveAdminTab = (tab) => {
+  if (tab === 'api_tokens') return 'apiMcp'
+  return VALID_ADMIN_TABS.has(tab) ? tab : null
+}
+
+export const parseTokenPrefill = (query) => {
+  if (resolveAdminTab(query.tab) !== 'apiMcp' || query.action !== 'create_token' || query.edit) return null
+  const name = typeof query.name === 'string'
+    ? query.name.replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim()
+    : ''
+  return {
+    name: Array.from(name).slice(0, 64).join('').trim() || 'uTools CFSM',
+    scope: query.scope === 'full' ? 'full' : 'read'
+  }
+}
+
+export const buildTokenUrls = (origin) => ({
+  root: origin,
+  rest: `${origin}/api/v1/servers`,
+  mcp: `${origin}/mcp`
+})
+
 export const buildAdminRouteQuery = (currentQuery = {}, { tab = 'servers', section = 'display', apiIndex = 0 } = {}) => {
   const next = {}
   for (const [key, value] of Object.entries(currentQuery || {})) {
@@ -197,7 +219,7 @@ export const buildAdminRouteQuery = (currentQuery = {}, { tab = 'servers', secti
     }
   }
 
-  const safeTab = VALID_ADMIN_TABS.has(tab) ? tab : 'servers'
+  const safeTab = resolveAdminTab(tab) || 'servers'
   next.tab = safeTab
 
   if (safeTab === 'settings') {
@@ -215,6 +237,9 @@ export const buildAdminRouteQuery = (currentQuery = {}, { tab = 'servers', secti
 
   return next
 }
+
+export const buildConsumedTokenQuery = ({ action, name, scope, ...query }, apiIndex) =>
+  buildAdminRouteQuery(query, { tab: 'apiMcp', apiIndex })
 
 export const areAdminRouteQueriesEqual = (a = {}, b = {}) => {
   const keysA = Object.keys(a || {}).filter(k => a[k] !== undefined && a[k] !== null && a[k] !== '')

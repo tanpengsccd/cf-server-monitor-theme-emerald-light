@@ -29,6 +29,7 @@ const ALLOWED_VISITOR_API_PATHS = new Set([
 
 const ALLOWED_ADMIN_ONLY_API_PATHS = new Set([
   '/api/upload',
+  '/api/v1/servers', // Copyable endpoint for API clients in the admin console
   '/api/openapi.json'
 ])
 

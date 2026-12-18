@@ -493,6 +493,9 @@ export default {
   pingNodesLookupTip: 'Open zstaticcdn.com to look up regional & carrier test nodes',
 
   // API / MCP 4-Card Console
+  apiRootLabel: 'Panel / API root (uTools)',
+  apiCopyAddress: 'Copy address',
+  apiCopyFailed: 'Copy failed. Please copy manually.',
   apiMcpQuickTitle: 'Quick Connect & Client Config',
   apiMcpQuickDesc: 'Connect via Streamable HTTP MCP (OAuth 2.1 / Bearer Token) or OpenAPI 3.1 REST API v1',
   apiMcpCopyHttpBtn: 'Copy HTTP Config',

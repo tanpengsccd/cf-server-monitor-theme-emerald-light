@@ -181,7 +181,9 @@ const effectiveConfigError = computed(() =>
 
 const bootstrap = async () => {
   configError.value = ''
-  configLoaded.value = applyConfigResults(await loadSiteConfigsOnce())
+  // Wait for the initial hash before a private-site redirect can discard its query.
+  const [configs] = await Promise.all([loadSiteConfigsOnce(), router.isReady()])
+  configLoaded.value = applyConfigResults(configs)
 }
 
 const retryConfig = () => {
@@ -192,7 +194,7 @@ const retryConfig = () => {
 const onAdminLoggedIn = async () => {
   resetConfigCache()
   visitorPreviewMode.value = false
-  navigateAdmin('servers')
+  if (!route.query.tab) navigateAdmin('servers')
   await bootstrap()
   isLoggedIn.value = true
   routeRefreshKey.value += 1
