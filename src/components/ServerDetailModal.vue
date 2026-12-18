@@ -43,13 +43,13 @@ const ddnsStatusDotClass = computed(() => {
   return 'bg-slate-400/75'
 })
 const editUrl = computed(() =>
-  props.server && props.isLoggedIn
+  props.server && props.adminMode
     ? buildAdminEntryUrl({ editServerId: props.server.id, apiIndex: props.server.apiIndex || 0 })
     : ''
 )
 
 const handleEditClick = () => {
-  if (!props.server || !props.isLoggedIn || props.editLoading) return
+  if (!props.server || !props.adminMode || props.editLoading) return
   if (shouldOpenEditInNewTab()) {
     openUrlInNewTab(editUrl.value)
     return

@@ -9,6 +9,7 @@ import {
   releaseBodyScrollLock,
   resetBodyScrollLockForTest
 } from '../src/composables/useStackedModalLayer.js'
+import { resolveNormalizedAdminEntryTarget } from '../src/utils/adminEntryUrl.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
@@ -107,4 +108,40 @@ test('visitor-reachable detail views strictly lazy-load admin detail panel and a
       `ServerDetail.vue must lazy-load ${name}`
     )
   }
+
+  // Visitor Preview boundary: real IP chips and edit triggers must require adminMode (not bare isLoggedIn)
+  assert.match(detailContent, /v-if="adminMode && ipInfo\.hasRealIp"/)
+  const detailModal = readSrc('src/components/ServerDetailModal.vue')
+  assert.match(detailModal, /props\.server && props\.adminMode/)
+  assert.match(detailPage, /server\.value && adminMode\.value/)
+})
+
+test('resolveNormalizedAdminEntryTarget normalizes /admin root hashes while preserving #/server/:id on reload', () => {
+  // Empty / root hashes under /admin normalize to /admin#/admin
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', ''), '/admin#/admin')
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin/', '', ''), '/admin#/admin')
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', '#'), '/admin#/admin')
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', '#/'), '/admin#/admin')
+  assert.equal(
+    resolveNormalizedAdminEntryTarget('/admin', '?tab=settings&section=cloudflare', ''),
+    '/admin#/admin?tab=settings&section=cloudflare'
+  )
+  assert.equal(
+    resolveNormalizedAdminEntryTarget('/admin', '', '#/?edit=srv-1&apiIndex=0'),
+    '/admin#/admin?edit=srv-1&apiIndex=0'
+  )
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', '#/admin?tab=servers'), null)
+  assert.equal(
+    resolveNormalizedAdminEntryTarget('/admin', '?tab=servers', '#/admin'),
+    '/admin#/admin?tab=servers'
+  )
+
+  // Explicit SPA routes such as #/server/:id MUST NOT be clobbered on reload or deep-link
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', '#/server/node-123'), null)
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin', '', '#/server/node-123?apiIndex=1'), null)
+  assert.equal(resolveNormalizedAdminEntryTarget('/admin/', '', '#/server/node-123'), null)
+
+  // Non-admin pathnames are untouched
+  assert.equal(resolveNormalizedAdminEntryTarget('/', '', ''), null)
+  assert.equal(resolveNormalizedAdminEntryTarget('/', '', '#/server/node-123'), null)
 })

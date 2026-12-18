@@ -28,6 +28,7 @@ const {
   visitorPreviewMode,
   activeAdminTab,
   activeSettingsSection,
+  activeDetailBreadcrumbName,
   toggleVisitorPreview,
   navigateAdmin,
   openSettingsPalette
@@ -97,7 +98,11 @@ const settingsSectionLabel = computed(() => {
 })
 
 const adminBreadcrumbSegments = computed(() => {
-  if (!props.showAdminChrome || route.path !== '/admin') return []
+  if (!props.showAdminChrome) return []
+  if (route.name === 'server-detail') {
+    return [{ label: activeDetailBreadcrumbName.value || t('rowDetail'), clickable: false }]
+  }
+  if (route.path !== '/admin') return []
   if (activeAdminTab.value === 'settings') {
     return [
       { label: t('navSettings'), clickable: true, onClick: () => navigateAdmin('settings', 'display') },
@@ -114,7 +119,7 @@ const handleLogoClick = () => {
   if (props.isLoggedIn) {
     navigateAdmin('servers')
   }
-  router.push('/')
+  router.push(props.showAdminChrome ? '/admin' : '/')
 }
 
 const handleOpenAdmin = () => {
@@ -186,7 +191,7 @@ const handleOpenAdmin = () => {
               >
                 {{ seg.label }}
               </button>
-              <span v-else class="truncate font-semibold text-foreground">
+              <span v-else class="max-w-[180px] truncate font-semibold text-foreground lg:max-w-[280px]" :title="seg.label">
                 {{ seg.label }}
               </span>
             </template>

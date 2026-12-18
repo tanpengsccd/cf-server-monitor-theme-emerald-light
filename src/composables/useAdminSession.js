@@ -36,6 +36,7 @@ let highlightTimer = null
 // Shared live summary for sidebar pills & cross-component sync
 const adminFleetCounts = ref({ online: 0, total: 0 })
 const adminGlobalDdnsEnabled = ref(false)
+const activeDetailBreadcrumbName = ref('')
 const toastState = ref({ message: '', type: 'success', id: 0 })
 let toastTimer = null
 
@@ -94,6 +95,10 @@ export const useAdminSession = () => {
     adminFleetCounts.value = { online: Number(online) || 0, total: Number(total) || 0 }
   }
 
+  const setDetailBreadcrumbName = (name = '') => {
+    activeDetailBreadcrumbName.value = String(name || '').trim()
+  }
+
   const isSidebarRail = computed(() => !sidebarExpanded.value)
 
   return {
@@ -109,6 +114,7 @@ export const useAdminSession = () => {
     highlightedSettingId,
     adminFleetCounts,
     adminGlobalDdnsEnabled,
+    activeDetailBreadcrumbName,
     toastState,
     toggleSidebarExpanded,
     navigateAdmin,
@@ -117,6 +123,7 @@ export const useAdminSession = () => {
     highlightSetting,
     toggleVisitorPreview,
     setFleetCounts,
+    setDetailBreadcrumbName,
     showAdminToast
   }
 }

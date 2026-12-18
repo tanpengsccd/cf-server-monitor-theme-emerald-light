@@ -261,7 +261,7 @@ const assetSummaryText = computed(() => {
 </script>
 
 <template>
-  <section class="grid grid-cols-1 gap-3 lg:grid-cols-2" data-admin-detail-panel="true">
+  <section class="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start" data-admin-detail-panel="true">
     <!-- ==================== LEFT CARD: CLOUDFLARE DDNS ==================== -->
     <div class="emerald-surface flex flex-col gap-3 rounded-xl border border-border/70 p-3.5 text-xs">
       <!-- Top Row: Icon + Title + Status Badge + Inline Capsule Switch -->
@@ -283,7 +283,7 @@ const assetSummaryText = computed(() => {
           type="button"
           role="switch"
           :aria-checked="ddnsEnabled"
-          :aria-label="t('ddnsEnabledLabel')"
+          :aria-label="`${t('adminDetailDdnsTitle')} (${ddnsEnabled ? t('switchOn') : t('switchOff')})`"
           :disabled="ddnsBusy"
           :title="ddnsEnabled ? t('switchOff') : t('switchOn')"
           data-admin-ddns-switch="true"
@@ -335,7 +335,7 @@ const assetSummaryText = computed(() => {
             :key="domain"
             type="button"
             :title="t('ddnsClickToCopyDomain')"
-            class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border/75 bg-muted/45 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
+            class="cf-chip-btn inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border/75 bg-muted/45 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
             @click="copyValue(`domain:${domain}`, domain)"
           >
             <span class="min-w-0 truncate">{{ domain }}</span>
@@ -380,7 +380,7 @@ const assetSummaryText = computed(() => {
             <span class="min-w-0">
               <button
                 type="button"
-                class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded border border-border/70 bg-muted/45 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                class="cf-chip-btn inline-flex max-w-full cursor-pointer items-center gap-1 rounded border border-border/70 bg-muted/45 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
                 @click="copyValue('zone_id', ddns.zone_id)"
               >
                 <span class="truncate">{{ ddns.zone_id }}</span>
@@ -507,7 +507,7 @@ const assetSummaryText = computed(() => {
           v-if="server.id"
           type="button"
           :title="`${t('adminDetailCopyIdTip')}: ${server.id}`"
-          class="inline-flex max-w-[180px] cursor-pointer items-center gap-1 rounded-md border border-border/75 bg-muted/45 px-2 py-0.5 font-mono text-muted-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
+          class="cf-chip-btn inline-flex max-w-[180px] cursor-pointer items-center gap-1 rounded-md border border-border/75 bg-muted/45 px-2 py-0.5 font-mono text-muted-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
           @click="copyValue('server_id', server.id)"
         >
           <span class="truncate">ID {{ server.id }}</span>
@@ -598,10 +598,11 @@ const assetSummaryText = computed(() => {
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span class="font-medium text-foreground">{{ trafficCalcLabel }}</span>
               <span v-if="trafficAlertPct > 0" class="text-muted-foreground">
-                · {{ t('serverTrafficAlertLabel') }} {{ trafficAlertPct }}%
+                · {{ t('adminDetailTrafficAlertShort') }} {{ trafficAlertPct }}%
               </span>
             </div>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-muted-foreground">{{ t('adminDetailTrafficOverageShort') }}:</span>
               <span :class="trafficOverageInfo.toneClass">{{ trafficOverageInfo.text }}</span>
               <span v-if="hasTrafficCorrection" class="font-mono text-muted-foreground">
                 · {{ t('adminDetailTrafficCorrectionLabel') }} Rx {{ rxCorrectionNum }} GB / Tx {{ txCorrectionNum }} GB
@@ -681,7 +682,7 @@ const assetSummaryText = computed(() => {
                   <button
                     type="button"
                     :title="t('adminDetailCopySshTip')"
-                    class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border/75 bg-background/80 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
+                    class="cf-chip-btn inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border/75 bg-background/80 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 active:scale-[0.98] dark:hover:text-emerald-400"
                     @click="copyValue('ssh_cmd', sshCommand)"
                   >
                     <span class="min-w-0 truncate">{{ sshCommand }}</span>
@@ -703,7 +704,7 @@ const assetSummaryText = computed(() => {
                   :href="safePanelUrl"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="inline-flex min-w-0 items-center gap-1 break-all font-mono text-[11px] text-emerald-600 hover:underline dark:text-emerald-400"
+                  class="cf-chip-btn inline-flex min-w-0 items-center gap-1 break-all font-mono text-[11px] text-emerald-600 hover:underline dark:text-emerald-400"
                 >
                   <span class="truncate">{{ safePanelUrl }}</span>
                   <Icon icon="tabler:external-link" width="12" height="12" class="shrink-0" />
@@ -718,7 +719,7 @@ const assetSummaryText = computed(() => {
                   :href="safeRenewalUrl"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="inline-flex min-w-0 items-center gap-1 break-all font-mono text-[11px] text-emerald-600 hover:underline dark:text-emerald-400"
+                  class="cf-chip-btn inline-flex min-w-0 items-center gap-1 break-all font-mono text-[11px] text-emerald-600 hover:underline dark:text-emerald-400"
                 >
                   <span class="truncate">{{ safeRenewalUrl }}</span>
                   <Icon icon="tabler:external-link" width="12" height="12" class="shrink-0" />

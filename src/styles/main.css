@@ -228,7 +228,7 @@
     box-shadow: 0 8px 24px #0002;
   }
   :where(.cf-dashboard, .emerald-header-blur, .cf-detail, [role="dialog"])
-  :is(button, a, select, summary, label, input[type="text"]):not(.cf-status, .cf-window) {
+  :is(button, a, select, summary, label, input[type="text"]):not(.cf-status, .cf-window, .cf-chip-btn) {
     min-inline-size: 44px;
     min-block-size: 44px;
     touch-action: manipulation;
@@ -243,11 +243,11 @@
 }
 @media (width < 768px), (pointer: coarse) {
   /* Extend vertically only so adjacent badges and tabs never steal side taps. */
-  button:is(.cf-status, .cf-window) {
+  :is(button, a):is(.cf-status, .cf-window, .cf-chip-btn) {
     position: relative;
     touch-action: manipulation;
   }
-  button:is(.cf-status, .cf-window)::after {
+  :is(button, a):is(.cf-status, .cf-window, .cf-chip-btn)::after {
     content: "";
     position: absolute;
     inset-inline: 0;

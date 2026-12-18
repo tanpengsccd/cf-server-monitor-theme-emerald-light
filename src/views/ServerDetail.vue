@@ -27,6 +27,7 @@ const appState = inject('appState')
 const {
   visitorPreviewMode,
   navigateAdmin,
+  setDetailBreadcrumbName,
   showAdminToast
 } = useAdminSession()
 const { perf } = usePerformanceSettings()
@@ -102,7 +103,7 @@ const ddnsStatusDotClass = computed(() => {
 })
 
 const editUrl = computed(() =>
-  server.value && appState.isLoggedIn.value
+  server.value && adminMode.value
     ? buildAdminEntryUrl({ editServerId: server.value.id, apiIndex: apiIndex.value })
     : ''
 )
@@ -139,7 +140,7 @@ const hydrateAdminData = async ({ silent = true } = {}) => {
 }
 
 const handleOpenEdit = async () => {
-  if (!server.value?.id || !appState.isLoggedIn.value) return
+  if (!server.value?.id || !adminMode.value) return
   if (shouldOpenEditInNewTab()) {
     openUrlInNewTab(editUrl.value)
     return
@@ -427,12 +428,21 @@ watch([serverId, apiIndex], () => {
   loadServer({ initial: true })
 })
 
+watch(
+  () => server.value?.name || '',
+  (name) => {
+    setDetailBreadcrumbName(name)
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   loadServer({ initial: true })
 })
 
 onBeforeUnmount(() => {
   destroyed = true
+  setDetailBreadcrumbName('')
   closeSocket()
 })
 </script>
@@ -526,7 +536,7 @@ onBeforeUnmount(() => {
       v-else-if="server"
       :server="observedServer"
       :sys-config="mergedSysConfig"
-      :is-logged-in="appState.isLoggedIn.value"
+      :is-logged-in="adminMode"
       :admin-mode="adminMode"
       :ddns-busy="ddnsBusy"
       :global-ddns-enabled="adminGlobalDdnsEnabled"
@@ -547,7 +557,7 @@ onBeforeUnmount(() => {
 
     <!-- Lazy Edit Modal (wide viewport in-place editing; zero visitor JS) -->
     <EditServerModal
-      v-if="appState.isLoggedIn.value && Boolean(editServerTarget)"
+      v-if="adminMode && Boolean(editServerTarget)"
       :open="Boolean(editServerTarget)"
       :server="editServerTarget"
       :settings="editSettings"

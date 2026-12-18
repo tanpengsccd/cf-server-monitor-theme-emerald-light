@@ -1,18 +1,16 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { resolveNormalizedAdminEntryTarget } from '../utils/adminEntryUrl.js'
 
 /**
  * Gen-2 entry normalization:
- * If loaded at /admin (via Worker serving admin.html), normalize URL hash to #/admin
- * while preserving query params such as ?edit=<serverId>&apiIndex=<n>&tab=<tab>.
+ * If loaded at /admin (via Worker serving admin.html), normalize empty/root/admin hash
+ * to #/admin while preserving query params and explicit SPA routes like #/server/:id.
  */
 function normalizeAdminEntryUrl() {
   if (typeof window === 'undefined') return
   const { pathname, search, hash } = window.location
-  if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return
-  const match = /^#\/?admin(\?.*)?$/.exec(hash || '')
-  const suffix = match?.[1] || search || ''
-  const target = `/admin#/admin${suffix}`
-  if (target !== `${pathname}${search}${hash}`) {
+  const target = resolveNormalizedAdminEntryTarget(pathname, search, hash)
+  if (target) {
     window.history.replaceState(null, '', target)
   }
 }

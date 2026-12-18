@@ -301,12 +301,12 @@ const handleCopyIp = async (ip) => {
             <span class="flex flex-wrap items-center gap-1.5 font-medium">
               <img v-if="flagUrl" :src="flagUrl" :alt="server.region" class="size-3.5 rounded-[2px]">
               <span>{{ getRegionDisplayName(server.region, currentLang) || '--' }}</span>
-              <template v-if="isLoggedIn && ipInfo.hasRealIp">
+              <template v-if="adminMode && ipInfo.hasRealIp">
                 <button
                   v-if="ipInfo.ipv4"
                   type="button"
                   data-copy-ip="ipv4"
-                  class="inline-flex items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  class="cf-chip-btn inline-flex items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
                   :title="t('copyIp')"
                   @click="handleCopyIp(ipInfo.ipv4)"
                 >
@@ -317,7 +317,7 @@ const handleCopyIp = async (ip) => {
                   v-if="ipInfo.ipv6"
                   type="button"
                   data-copy-ip="ipv6"
-                  class="inline-flex max-w-[220px] items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                  class="cf-chip-btn inline-flex max-w-[220px] items-center gap-1 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
                   :title="t('copyIp')"
                   @click="handleCopyIp(ipInfo.ipv6)"
                 >

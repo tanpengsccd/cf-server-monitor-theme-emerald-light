@@ -667,6 +667,8 @@ export default {
   adminDetailReportShort: 'Report',
   adminDetailPingNetLabel: 'Ping / NIC',
   adminDetailTrafficPolicyLabel: 'Traffic Policy',
+  adminDetailTrafficAlertShort: 'Alert',
+  adminDetailTrafficOverageShort: 'Overage',
   adminDetailTrafficCorrectionLabel: 'Correction',
   adminDetailBillingLabel: 'Billing',
   adminDetailNotConfigured: 'Not configured',

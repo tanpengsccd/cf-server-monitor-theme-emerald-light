@@ -106,9 +106,9 @@ useStackedModalLayer(isVisible, () => emit('close'), {
               <label class="font-medium text-muted-foreground">{{ t('uninstallCmdLabel') }}</label>
               <SegmentedControl v-model="targetOs" :options="UNINSTALL_OS_OPTIONS" size="sm" />
             </div>
-            <div class="relative">
-              <pre class="overflow-x-auto rounded-lg border border-border bg-muted/50 p-2.5 pr-16 font-mono text-[11px] text-foreground">{{ uninstallCommand }}</pre>
-              <button type="button" class="absolute right-2 top-2 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] hover:bg-muted" @click="copyUninstall">
+            <div class="flex items-center gap-2 rounded-lg border border-border bg-muted/50 p-2">
+              <pre class="min-w-0 flex-1 overflow-x-auto px-1 font-mono text-[11px] text-foreground">{{ uninstallCommand }}</pre>
+              <button type="button" class="shrink-0 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium hover:bg-muted" @click="copyUninstall">
                 {{ copied ? t('copiedBtn') : t('copyBtn') }}
               </button>
             </div>

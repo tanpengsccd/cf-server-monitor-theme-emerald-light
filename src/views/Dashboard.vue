@@ -921,7 +921,7 @@ const handleServerDeleted = async (deletedId) => {
 
 // Unified modal-first node editor entrypoint (narrow viewport / touch -> new Tab)
 const handleOpenEditServer = async (server) => {
-  if (!appState.isLoggedIn.value || !server?.id) return
+  if (!adminMode.value || !server?.id) return
   const apiIdx = server.apiIndex ?? selectedApiIndex.value ?? 0
 
   if (shouldOpenEditInNewTab()) {
@@ -1329,7 +1329,7 @@ const handleOpenEditServer = async (server) => {
                   :pinned-columns="pinnedColumns"
                   :hidden-columns="hiddenColumns"
                   :narrow-guard-active="tableLayoutMeta.narrowGuardActive"
-                  :is-logged-in="appState.isLoggedIn.value"
+                  :is-logged-in="adminMode"
                   :sys-config="mergedSysConfig"
                   @toggle-pin="toggleColumnPin"
                   @toggle-hide="toggleColumnVisibility"
@@ -1450,7 +1450,7 @@ const handleOpenEditServer = async (server) => {
         :servers="displayServers"
         :all-servers="servers"
         :sys-config="mergedSysConfig"
-        :is-logged-in="appState.isLoggedIn.value"
+        :is-logged-in="adminMode"
         :admin-mode="adminMode"
         :batch-mode="batchMode"
         :can-reorder="canReorder"
@@ -1498,7 +1498,7 @@ const handleOpenEditServer = async (server) => {
           v-model:expanded-key="expandedKey"
           :latency-window="latencyWindow"
           @change-latency-window="setLatencyWindow"
-          :is-logged-in="appState.isLoggedIn.value"
+          :is-logged-in="adminMode"
           @select-node="handleSelectNode"
           @open-ping="handleOpenPing"
           @edit-server="handleOpenEditServer"
@@ -1511,7 +1511,7 @@ const handleOpenEditServer = async (server) => {
       v-model:open="detailModalOpen"
       :server="activeDetailServer"
       :sys-config="activeDetailServer?.sysConfig"
-      :is-logged-in="appState.isLoggedIn.value"
+      :is-logged-in="adminMode"
       :admin-mode="adminMode"
       :ddns-busy="Boolean(activeDetailServer && ddnsBusyMap[activeDetailServer.id])"
       :global-ddns-enabled="adminGlobalDdnsEnabled"
@@ -1530,7 +1530,7 @@ const handleOpenEditServer = async (server) => {
       v-model:open="pingModalOpen"
       :server="activePingServer"
       :sys-config="activePingServer?.sysConfig"
-      :is-logged-in="appState.isLoggedIn.value"
+      :is-logged-in="adminMode"
     />
 
     <!-- Live WS Timeout Continuation Modal -->
@@ -1540,9 +1540,9 @@ const handleOpenEditServer = async (server) => {
       @continue="handleTimeoutContinue"
     />
 
-    <!-- Lazy Edit Modal (available for logged-in users in both Admin Mode & Visitor Preview; zero visitor JS) -->
+    <!-- Lazy Edit Modal (mounted strictly in adminMode; hidden in Visitor Preview; zero visitor JS) -->
     <EditServerModal
-      v-if="appState.isLoggedIn.value && Boolean(editServerTarget)"
+      v-if="adminMode && Boolean(editServerTarget)"
       :open="Boolean(editServerTarget)"
       :server="editServerTarget"
       :settings="adminSettings"

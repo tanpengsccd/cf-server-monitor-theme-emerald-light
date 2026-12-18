@@ -667,6 +667,8 @@ export default {
   adminDetailReportShort: '上报',
   adminDetailPingNetLabel: 'Ping / 网卡',
   adminDetailTrafficPolicyLabel: '流量策略',
+  adminDetailTrafficAlertShort: '告警阈值',
+  adminDetailTrafficOverageShort: '超限策略',
   adminDetailTrafficCorrectionLabel: '流量修正',
   adminDetailBillingLabel: '账单摘要',
   adminDetailNotConfigured: '未配置',

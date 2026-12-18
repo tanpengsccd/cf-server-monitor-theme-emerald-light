@@ -12,6 +12,7 @@ import {
 } from '../../utils/adminApi.js'
 import { t } from '../../utils/i18n.js'
 import { getServerIpInfo } from '../../utils/server.js'
+import { formatDateTime } from '../../utils/time.js'
 import DdnsDomainTagInput from './DdnsDomainTagInput.vue'
 import LockedControlGuard from './LockedControlGuard.vue'
 import SegmentedControl from './SegmentedControl.vue'
@@ -66,13 +67,10 @@ const effectiveRecordTypes = computed(() => ddnsFlagsToRecordTypes({ a: form.rec
 const canSyncNow = computed(() => boundDomains.value.length > 0 && Boolean(effectiveRecordTypes.value))
 
 const lastSyncText = computed(() => {
-  const ts = Number(props.server?.ddns?.last_synced_at) || 0
-  if (!ts) return ''
-  try {
-    return new Date(ts).toLocaleString()
-  } catch {
-    return ''
-  }
+  const raw = props.server?.ddns?.last_synced_at
+  if (!raw) return ''
+  const formatted = formatDateTime(raw)
+  return formatted === '--' ? '' : formatted
 })
 
 const saveDdns = async ({ syncNow = false } = {}) => {
