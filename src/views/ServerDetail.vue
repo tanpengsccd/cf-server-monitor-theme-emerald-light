@@ -4,23 +4,31 @@ import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref
 import { useRoute, useRouter } from 'vue-router'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import ServerDetailContent from '../components/ServerDetailContent.vue'
-import { showAdminToast } from '../composables/useAdminSession.js'
+import { useAdminSession } from '../composables/useAdminSession.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { useVisibilityLifecycle } from '../composables/useVisibilityLifecycle.js'
 import { createLiveSocket, fetchServerDetail, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl } from '../utils/config.js'
+import { TIME } from '../utils/constants.js'
 import { currentLang, t } from '../utils/i18n.js'
 import { nodeMetrics } from '../utils/metricCatalog.js'
-import { TIME } from '../utils/constants.js'
 import { mergeServerSample } from '../utils/sampleMerge.js'
 import { openUrlInNewTab, shouldOpenEditInNewTab } from '../utils/viewport.js'
 
-// Lazy-loaded EditServerModal (zero admin JS downloaded for unauthenticated visitors!)
+// Lazy-loaded Admin Modals (zero admin JS downloaded for unauthenticated visitors!)
 const EditServerModal = defineAsyncComponent(() => import('../components/admin/EditServerModal.vue'))
+const QuickDdnsModal = defineAsyncComponent(() => import('../components/admin/QuickDdnsModal.vue'))
+const CopyCommandModal = defineAsyncComponent(() => import('../components/admin/CopyCommandModal.vue'))
+const DeleteServerModal = defineAsyncComponent(() => import('../components/admin/DeleteServerModal.vue'))
 
 const route = useRoute()
 const router = useRouter()
 const appState = inject('appState')
+const {
+  visitorPreviewMode,
+  navigateAdmin,
+  showAdminToast
+} = useAdminSession()
 const { perf } = usePerformanceSettings()
 
 const server = ref(null)
@@ -28,16 +36,30 @@ const loading = ref(true)
 const errorMsg = ref('')
 const showTimeoutModal = ref(false)
 const userDeclinedTimeout = ref(false)
+
+// Admin-only lazy hydration & stacked modal state
+const adminSettings = ref({})
+const adminApiSecret = ref('')
+const adminGlobalDdnsEnabled = ref(false)
+const adminHydrated = ref(false)
 const editServerTarget = ref(null)
 const editSettings = ref({})
 const editHydrating = ref(false)
+const ddnsBusy = ref(false)
+const quickDdnsServer = ref(null)
+const quickDdnsAutoEnable = ref(false)
+const copyCmdServer = ref(null)
+const deleteServerTarget = ref(null)
+
 const embedMode = computed(() => Boolean(appState?.embedMode?.value))
+const adminMode = computed(() => Boolean(appState.isLoggedIn.value && !visitorPreviewMode.value && !embedMode.value))
 
 let socket = null
 let pendingSample = null
 let flushTimer = null
 let destroyed = false
 let adminApiModulePromise = null
+let adminHydrateSeq = 0
 
 const getAdminApi = () => {
   if (!adminApiModulePromise) {
@@ -69,16 +91,62 @@ const observeReport = () => {
   }
 }
 
+const showAdminActions = computed(() => Boolean(adminMode.value && server.value?._adminHydrated))
+const ddnsStatusDotClass = computed(() => {
+  const ddns = server.value?.ddns
+  if (!ddns?.domain) return 'bg-slate-400/75'
+  if (ddns.last_error) return 'bg-rose-500'
+  if (ddns.ip_drifted) return 'bg-amber-500'
+  if (ddns.enabled) return 'bg-emerald-500'
+  return 'bg-slate-400/75'
+})
+
 const editUrl = computed(() =>
   server.value && appState.isLoggedIn.value
     ? buildAdminEntryUrl({ editServerId: server.value.id, apiIndex: apiIndex.value })
     : ''
 )
 
+const hydrateAdminData = async ({ silent = true } = {}) => {
+  if (!adminMode.value || !server.value?.id || destroyed) return false
+  const seq = ++adminHydrateSeq
+  const targetId = String(server.value.id)
+  const targetApiIndex = apiIndex.value
+  try {
+    const { hydrateAdminServerForEdit } = await getAdminApi()
+    const hydrated = await hydrateAdminServerForEdit(server.value, targetApiIndex)
+    if (destroyed || seq !== adminHydrateSeq || !adminMode.value) return false
+    if (String(server.value?.id || '') !== targetId) return false
+    if (hydrated.error || !hydrated.server) {
+      if (!silent) showAdminToast(hydrated.error || t('loadError'), 'error')
+      return false
+    }
+    server.value = {
+      ...hydrated.server,
+      sysConfig: server.value?.sysConfig || hydrated.server.sysConfig
+    }
+    adminSettings.value = hydrated.settings || {}
+    adminApiSecret.value = hydrated.apiSecret || ''
+    adminGlobalDdnsEnabled.value = Boolean(hydrated.globalDdnsEnabled)
+    adminHydrated.value = true
+    return true
+  } catch (err) {
+    if (!destroyed && !silent) {
+      showAdminToast(err?.message || t('loadError'), 'error')
+    }
+    return false
+  }
+}
+
 const handleOpenEdit = async () => {
   if (!server.value?.id || !appState.isLoggedIn.value) return
   if (shouldOpenEditInNewTab()) {
     openUrlInNewTab(editUrl.value)
+    return
+  }
+  if (adminMode.value && server.value._adminHydrated && adminHydrated.value) {
+    editSettings.value = adminSettings.value
+    editServerTarget.value = server.value
     return
   }
   if (editHydrating.value) return
@@ -92,6 +160,16 @@ const handleOpenEdit = async () => {
       return
     }
     editSettings.value = hydrated.settings || {}
+    adminSettings.value = hydrated.settings || {}
+    adminApiSecret.value = hydrated.apiSecret || ''
+    adminGlobalDdnsEnabled.value = Boolean(hydrated.globalDdnsEnabled)
+    if (adminMode.value) {
+      server.value = {
+        ...hydrated.server,
+        sysConfig: server.value?.sysConfig || hydrated.server.sysConfig
+      }
+      adminHydrated.value = true
+    }
     editServerTarget.value = hydrated.server
   } catch (err) {
     if (!destroyed) {
@@ -100,6 +178,114 @@ const handleOpenEdit = async () => {
   } finally {
     editHydrating.value = false
   }
+}
+
+const handleCopyCmd = () => {
+  if (!adminMode.value || !server.value?._adminHydrated) return
+  copyCmdServer.value = server.value
+}
+
+const handleEditDdns = () => {
+  if (!adminMode.value || !server.value?._adminHydrated) return
+  quickDdnsAutoEnable.value = false
+  quickDdnsServer.value = server.value
+}
+
+const handleToggleDdns = async () => {
+  if (!adminMode.value || !server.value?._adminHydrated || ddnsBusy.value) return
+  if (!server.value.ddns?.domain) {
+    quickDdnsAutoEnable.value = true
+    quickDdnsServer.value = server.value
+    return
+  }
+
+  const prevDdns = { ...server.value.ddns }
+  const prevEnabled = Boolean(prevDdns.enabled)
+  const nextEnabled = !prevEnabled
+  const nextCfg = {
+    enabled: nextEnabled,
+    domain: prevDdns.domain,
+    record_types: prevDdns.record_types || 'both',
+    proxied: Boolean(prevDdns.proxied),
+    ttl: Number(prevDdns.ttl) || 1,
+    zone_id: prevDdns.zone_id || ''
+  }
+
+  server.value = { ...server.value, ddns: { ...prevDdns, enabled: nextEnabled } }
+  ddnsBusy.value = true
+  try {
+    const { adminPost } = await getAdminApi()
+    const res = await adminPost({
+      action: 'ddns_save',
+      server_id: server.value.id,
+      config: nextCfg
+    }, apiIndex.value)
+    if (destroyed) return
+    if (res.error) {
+      server.value = { ...server.value, ddns: { ...prevDdns, enabled: prevEnabled } }
+      showAdminToast(res.error, 'error')
+      return
+    }
+    if (res.data?.config) {
+      server.value = { ...server.value, ddns: { ...prevDdns, enabled: nextEnabled, ...res.data.config } }
+    }
+    showAdminToast(t('ddnsSavedToast'), 'success')
+  } finally {
+    ddnsBusy.value = false
+  }
+}
+
+const handleSyncDdns = async () => {
+  if (!adminMode.value || !server.value?._adminHydrated || ddnsBusy.value) return
+  ddnsBusy.value = true
+  try {
+    const { adminPost } = await getAdminApi()
+    const res = await adminPost({
+      action: 'ddns_sync',
+      server_id: server.value.id,
+      force: true
+    }, apiIndex.value)
+    if (destroyed) return
+    if (res.error || res.data?.ok === false) {
+      const detail = res.data?.results?.[0]?.error || res.error || t('ddnsError')
+      showAdminToast(detail, 'error')
+    } else {
+      const comment = res.data?.results?.[0]?.comment
+      showAdminToast(comment ? `${t('ddnsSyncSuccessToast')} (${comment})` : t('ddnsSyncSuccessToast'), 'success')
+    }
+    await hydrateAdminData({ silent: true })
+  } finally {
+    ddnsBusy.value = false
+  }
+}
+
+const handleDeleteServer = () => {
+  if (!adminMode.value || !server.value?._adminHydrated) return
+  deleteServerTarget.value = server.value
+}
+
+const handleServerDeleted = () => {
+  deleteServerTarget.value = null
+  router.push({
+    path: '/admin',
+    query: apiIndex.value ? { apiIndex: String(apiIndex.value) } : undefined
+  })
+}
+
+const handleGoCloudflareSettings = () => {
+  navigateAdmin('settings', 'cloudflare')
+  router.push({
+    path: '/admin',
+    query: {
+      tab: 'settings',
+      section: 'cloudflare',
+      ...(apiIndex.value ? { apiIndex: String(apiIndex.value) } : {})
+    }
+  })
+}
+
+const handleDdnsUpdated = async () => {
+  await hydrateAdminData({ silent: true })
 }
 
 const handleServerSaved = async () => {
@@ -177,6 +363,9 @@ const loadServer = async ({ initial = false } = {}) => {
       online: isServerOnline(data)
     })
     connectDetailSocket()
+    if (adminMode.value) {
+      await hydrateAdminData({ silent: true })
+    }
   } catch (err) {
     if (destroyed) return
     if (err?.needsTurnstile) {
@@ -213,8 +402,28 @@ useVisibilityLifecycle({
   }
 })
 
+watch(adminMode, (isAdmin) => {
+  if (!isAdmin) {
+    adminHydrateSeq++
+    adminHydrated.value = false
+    quickDdnsServer.value = null
+    copyCmdServer.value = null
+    deleteServerTarget.value = null
+    return
+  }
+  if (server.value?.id && !server.value._adminHydrated) {
+    hydrateAdminData({ silent: true })
+  }
+})
+
 watch([serverId, apiIndex], () => {
   userDeclinedTimeout.value = false
+  adminHydrateSeq++
+  adminHydrated.value = false
+  quickDdnsServer.value = null
+  copyCmdServer.value = null
+  deleteServerTarget.value = null
+  editServerTarget.value = null
   loadServer({ initial: true })
 })
 
@@ -230,12 +439,12 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="cf-detail mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
-    <!-- Top Back + Title + Edit bar (hidden in embed=1 mode; on <640px mobile, Back & Edit share row 1 and long node title gets full-width row 2) -->
+    <!-- Top Back + Title + Admin Actions bar (hidden in embed=1 mode; on <640px mobile, Back & Actions share row 1 and long node title gets full-width row 2) -->
     <div v-if="!embedMode" class="flex flex-wrap items-center justify-between gap-2">
       <button
         type="button"
         class="order-1 inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-        @click="router.push('/')"
+        @click="router.push(adminMode ? '/admin' : '/')"
       >
         <Icon icon="tabler:arrow-left" width="15" height="15" class="shrink-0" />
         <span>{{ t('backHome') }}</span>
@@ -247,22 +456,51 @@ onBeforeUnmount(() => {
       >
         <span
           class="inline-block size-2.5 shrink-0 rounded-full"
-          :data-tone="observedServer._metrics.tone" style="background: var(--t-line)"
+          :data-tone="observedServer._metrics.tone"
+          style="background: var(--t-line)"
         />
         <h1 class="min-w-0 break-words text-base font-bold leading-snug text-foreground">{{ server.name }}</h1>
       </div>
 
-      <button
-        v-if="editUrl"
-        type="button"
-        :disabled="editHydrating"
-        :title="t('editNodeTip')"
-        class="order-2 inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 sm:order-3 dark:hover:text-emerald-400"
-        @click="handleOpenEdit"
-      >
-        <Icon :icon="editHydrating ? 'tabler:loader-2' : 'tabler:edit'" :class="editHydrating ? 'animate-spin' : ''" width="14" height="14" />
-        <span>{{ t('editNode') }}</span>
-      </button>
+      <div v-if="editUrl || showAdminActions" class="order-2 flex shrink-0 items-center gap-1.5 sm:order-3">
+        <button
+          v-if="showAdminActions"
+          type="button"
+          :title="t('copyCmdTitle')"
+          :aria-label="t('copyCmdTitle')"
+          class="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          @click="handleCopyCmd"
+        >
+          <Icon icon="tabler:terminal-2" width="14" height="14" />
+          <span class="hidden sm:inline">{{ t('copyCmdShort') }}</span>
+        </button>
+
+        <button
+          v-if="showAdminActions"
+          type="button"
+          :title="t('ddnsQuickTitle')"
+          :aria-label="t('ddnsQuickTitle')"
+          class="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+          @click="handleEditDdns"
+        >
+          <Icon icon="tabler:world-cog" width="14" height="14" />
+          <span class="size-1.5 shrink-0 rounded-full" :class="ddnsStatusDotClass" />
+          <span class="hidden sm:inline">DDNS</span>
+        </button>
+
+        <button
+          v-if="editUrl"
+          type="button"
+          :disabled="editHydrating"
+          :title="t('editNodeTip')"
+          :aria-label="t('editNode')"
+          class="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-60 sm:px-3 dark:hover:text-emerald-400"
+          @click="handleOpenEdit"
+        >
+          <Icon :icon="editHydrating ? 'tabler:loader-2' : 'tabler:edit'" :class="editHydrating ? 'animate-spin' : ''" width="14" height="14" />
+          <span :class="showAdminActions ? 'hidden sm:inline' : ''">{{ t('editNode') }}</span>
+        </button>
+      </div>
     </div>
 
     <div v-if="loading" class="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
@@ -289,6 +527,16 @@ onBeforeUnmount(() => {
       :server="observedServer"
       :sys-config="mergedSysConfig"
       :is-logged-in="appState.isLoggedIn.value"
+      :admin-mode="adminMode"
+      :ddns-busy="ddnsBusy"
+      :global-ddns-enabled="adminGlobalDdnsEnabled"
+      @edit-server="handleOpenEdit"
+      @copy-cmd="handleCopyCmd"
+      @toggle-ddns="handleToggleDdns"
+      @edit-ddns="handleEditDdns"
+      @sync-ddns="handleSyncDdns"
+      @delete-server="handleDeleteServer"
+      @go-cloudflare-settings="handleGoCloudflareSettings"
     />
 
     <LiveConnectionTimeoutModal
@@ -306,6 +554,37 @@ onBeforeUnmount(() => {
       :api-index="apiIndex"
       @close="editServerTarget = null"
       @saved="handleServerSaved"
+    />
+
+    <!-- Lazy Admin Action Modals (mounted strictly in adminMode when opened; zero visitor JS) -->
+    <QuickDdnsModal
+      v-if="adminMode && Boolean(quickDdnsServer)"
+      :open="Boolean(quickDdnsServer)"
+      :server="quickDdnsServer"
+      :auto-enable="quickDdnsAutoEnable"
+      :api-index="apiIndex"
+      @close="quickDdnsServer = null"
+      @updated="handleDdnsUpdated"
+    />
+
+    <CopyCommandModal
+      v-if="adminMode && Boolean(copyCmdServer)"
+      :open="Boolean(copyCmdServer)"
+      :server="copyCmdServer"
+      :api-secret="adminApiSecret"
+      :site-ua="adminSettings.ua || 'cfsm'"
+      :api-index="apiIndex"
+      @close="copyCmdServer = null"
+      @open-edit="() => { copyCmdServer = null; handleOpenEdit() }"
+    />
+
+    <DeleteServerModal
+      v-if="adminMode && Boolean(deleteServerTarget)"
+      :open="Boolean(deleteServerTarget)"
+      :server="deleteServerTarget"
+      :api-index="apiIndex"
+      @close="deleteServerTarget = null"
+      @deleted="handleServerDeleted"
     />
   </main>
 </template>

@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import { copyTextToClipboard, GH_PROXY_OPTIONS } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { currentLang, t } from '../../utils/i18n.js'
@@ -75,18 +76,33 @@ const copyCmd = async () => {
     setTimeout(() => { copied.value = false }, 1600)
   }
 }
+
+const isVisible = computed(() => Boolean(props.open && props.server))
+useStackedModalLayer(isVisible, () => emit('close'))
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="open && server" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
+    <div
+      v-if="open && server"
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
+      @click.self="emit('close')"
+    >
       <div class="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl">
         <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
-          <div>
-            <h3 class="text-sm font-bold text-foreground">{{ t('copyCmdTitle') }} · {{ server.name }}</h3>
-            <p class="mt-0.5 font-mono text-[11px] text-muted-foreground">{{ server.id }}</p>
+          <div class="min-w-0">
+            <h3 class="truncate text-sm font-bold text-foreground">{{ t('copyCmdTitle') }} · {{ server.name }}</h3>
+            <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{{ server.id }}</p>
           </div>
-          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
+          <button
+            type="button"
+            :aria-label="t('close')"
+            :title="t('close')"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            @click="emit('close')"
+          >
             <Icon icon="tabler:x" width="16" height="16" />
           </button>
         </div>

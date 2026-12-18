@@ -225,15 +225,15 @@ Across both public monitoring and unified admin workflows, the visual philosophy
    - `z-30`: Sticky Settings save bar
    - `z-40`: Sticky top glass header & left admin sidebar
    - `z-50`: Primary modals (`ModalDialog` → `ServerDetailModal`, `PingQuickModal`, `LiveConnectionTimeoutModal`)
-   - `z-[55]`: Secondary / stacked editor modals (`EditServerModal`) — reliably layers above `ServerDetailModal`
+   - `z-[55]`: Secondary / stacked admin modals (`EditServerModal`, `QuickDdnsModal`, `CopyCommandModal`, `DeleteServerModal`) — reliably layer above `ServerDetailModal`
    - `z-[60]`: Global Toast notifications (`App.vue`)
    - `z-[70]`: `⌘K` Settings Command Palette (`SettingsCommandPalette.vue`)
    - `z-[90]`: `HoverTooltip` popovers
-4. **Stacked Modal Keyboard & Scroll-Lock Hygiene**:
-   - Upper modals (`z-[55]`+) MUST attach their `Escape` listener in the **capture phase** on `window` (`window.addEventListener('keydown', handler, true)`) and call `e.preventDefault(); e.stopPropagation()` so pressing `Esc` closes **only the topmost modal** and never dismisses the underlying `ServerDetailModal`.
-   - Opening a stacked modal MUST record the prior `document.body.style.overflow` value and restore that exact value on close/unmount, preventing scroll-lock leakage when closing an upper modal over a still-open lower modal.
-5. **Authoritative Admin Hydration & Zero Visitor Admin-JS Boundary**:
-   - In visitor-reachable views (`Dashboard.vue`, `ServerDetail.vue`), `EditServerModal` MUST stay lazy (`defineAsyncComponent`) and `adminApi.js` MUST be dynamically imported only when a logged-in user triggers an admin action (`test/complianceAudit.test.js` enforces zero visitor admin-JS leakage).
-   - Before opening `EditServerModal` from contexts that only loaded public telemetry (Visitor Preview or standalone `ServerDetail`), the handler MUST first hydrate authoritative admin fields (`asset_meta`, `ddns`, custom ping targets, traffic overage policy, `is_hidden`, etc.) and `adminSettings` via `hydrateAdminServerForEdit()` so saving NEVER overwrites private fields with defaults.
+4. **Stacked Modal Keyboard & Ref-Counted Scroll-Lock Hygiene (`src/composables/useStackedModalLayer.js`)**:
+   - All `z-[55]`+ stacked admin modals MUST use `useStackedModalLayer`, attaching their `Escape` listener in the **capture phase** on `window` (`window.addEventListener('keydown', handler, true)`) with `e.preventDefault(); e.stopPropagation()` (respecting `canClose` during active requests) so pressing `Esc` closes **only the topmost modal** and never dismisses the underlying `ServerDetailModal`.
+   - Both `ModalDialog` (`z-50`) and stacked modals (`z-[55]`+) MUST share the ref-counted `acquireBodyScrollLock()` / `releaseBodyScrollLock()` helpers so original `document.body.style.overflow` is captured on `0 -> 1` and restored strictly on `1 -> 0` without leaking across same-tick modal transitions or nested close orders.
+5. **Admin Detail Alignment, Authoritative Hydration & Zero Visitor Admin-JS Boundary**:
+   - In visitor-reachable views & components (`Dashboard.vue`, `ServerDetail.vue`, `ServerDetailContent.vue`), the admin detail panel (`src/components/admin/ServerDetailAdminPanel.vue`, rendered strictly when `!pingOnly && adminMode && server._adminHydrated`) and all stacked admin modals (`EditServerModal`, `QuickDdnsModal`, `CopyCommandModal`, `DeleteServerModal`) MUST stay lazy (`defineAsyncComponent`), and `adminApi.js` MUST be dynamically imported only for authenticated admin workflows (`test/complianceAudit.test.js` enforces zero visitor admin-JS leakage).
+   - Both the node detail modal (`ServerDetailModal`) and standalone detail route (`ServerDetail`) align full admin metrics & node-level operations (inline DDNS switch/config/sync, install command, edit, delete, protocol diagnostics, node config, collapsed private CMDB & danger zone). Standalone `ServerDetail` hydrates authoritative fields plus `apiSecret` / `globalDdnsEnabled` via `hydrateAdminServerForEdit()` on demand, and Visitor Preview edits MUST hydrate before opening `EditServerModal` so saving NEVER overwrites private fields with defaults.
 6. **Admin Route Query Synchronization**:
    - Active `/admin` tab and settings section MUST remain bidirectionally synced with URL query parameters (`?tab=...&section=...` via `buildAdminRouteQuery`), ensuring browser reloads (`Cmd+R` / `F5`) always stay on the exact active settings sub-page.

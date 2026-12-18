@@ -17,13 +17,27 @@ import ProgressBar from './ui/ProgressBar.vue'
 
 const LoadCharts = defineAsyncComponent(() => import('./LoadCharts.vue'))
 const PingLossChart = defineAsyncComponent(() => import('./PingLossChart.vue'))
+const ServerDetailAdminPanel = defineAsyncComponent(() => import('./admin/ServerDetailAdminPanel.vue'))
 
 const props = defineProps({
   server: { type: Object, required: true },
   sysConfig: { type: Object, default: () => ({}) },
   isLoggedIn: { type: Boolean, default: false },
-  pingOnly: { type: Boolean, default: false }
+  pingOnly: { type: Boolean, default: false },
+  adminMode: { type: Boolean, default: false },
+  ddnsBusy: { type: Boolean, default: false },
+  globalDdnsEnabled: { type: Boolean, default: false }
 })
+
+const emit = defineEmits([
+  'edit-server',
+  'copy-cmd',
+  'toggle-ddns',
+  'edit-ddns',
+  'sync-ddns',
+  'delete-server',
+  'go-cloudflare-settings'
+])
 
 // Strictly allowed hours values from theme-ai-prompt.md Section 3 Rule 5
 const RANGE_OPTIONS = [
@@ -183,6 +197,9 @@ const handleCopyIp = async (ip) => {
           <div class="flex items-center justify-between text-xs font-semibold">
             <span class="text-emerald-600 dark:text-emerald-400">↑ {{ online ? formatSpeed(server.net_out_speed) : '—' }}</span>
             <span class="text-sky-600 dark:text-sky-400">↓ {{ online ? formatSpeed(server.net_in_speed) : '—' }}</span>
+          </div>
+          <div class="truncate text-[11px] text-muted-foreground" :title="t('colNetTotal')">
+            Σ↑ {{ server.net_tx == null ? '—' : formatBytes(server.net_tx) }} ↓ {{ server.net_rx == null ? '—' : formatBytes(server.net_rx) }}
           </div>
           <div class="text-[11px] text-muted-foreground">
             TCP {{ server.tcp_conn ?? '—' }} · UDP {{ server.udp_conn ?? '—' }} · P {{ server.processes ?? '—' }}
@@ -386,6 +403,20 @@ const handleCopyIp = async (ip) => {
           </div>
         </div>
       </div>
+
+      <!-- Lazy Admin Operations & Diagnostics Panel (zero JS downloaded for visitors) -->
+      <ServerDetailAdminPanel
+        v-if="adminMode && server._adminHydrated"
+        :server="server"
+        :ddns-busy="ddnsBusy"
+        :global-ddns-enabled="globalDdnsEnabled"
+        @toggle-ddns="emit('toggle-ddns', $event)"
+        @edit-ddns="emit('edit-ddns', $event)"
+        @sync-ddns="emit('sync-ddns', $event)"
+        @edit-server="emit('edit-server', $event)"
+        @delete-server="emit('delete-server', $event)"
+        @go-cloudflare-settings="emit('go-cloudflare-settings')"
+      />
     </template>
 
     <!-- Shared History Range Selector (single /api/history/all request feeds ALL charts below) -->

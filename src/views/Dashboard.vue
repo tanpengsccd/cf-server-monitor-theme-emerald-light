@@ -723,49 +723,60 @@ const handleSelectRegion = (code) => {
 }
 
 // ==================== ADMIN ACTIONS (Per-Node DDNS, Batch, Reorder, CRUD) ====================
+const patchFleetServerDdns = (serverKey, nextDdns) => {
+  const idx = fleet.value.findIndex(s => s._key === serverKey)
+  if (idx < 0) return null
+  const updated = { ...fleet.value[idx], ddns: nextDdns }
+  const next = [...fleet.value]
+  next[idx] = updated
+  fleet.value = next
+  return updated
+}
+
 const handleToggleDdns = async (server) => {
   if (!server?.id) return
-  server = fleet.value.find(s => s._key === server._key)
-  if (!server?._adminHydrated || server.apiIndex !== selectedApiIndex.value) return
+  const target = fleet.value.find(s => s._key === server._key)
+  if (!target?._adminHydrated || target.apiIndex !== selectedApiIndex.value) return
   // Unbound server -> open Quick DDNS modal pre-checked to enable
-  if (!server.ddns?.domain) {
+  if (!target.ddns?.domain) {
     quickDdnsAutoEnable.value = true
-    quickDdnsServer.value = server
+    quickDdnsServer.value = target
     return
   }
 
-  const prevEnabled = Boolean(server.ddns.enabled)
+  const prevDdns = { ...target.ddns }
+  const prevEnabled = Boolean(prevDdns.enabled)
   const nextEnabled = !prevEnabled
   const nextCfg = {
     enabled: nextEnabled,
-    domain: server.ddns.domain,
-    record_types: server.ddns.record_types || 'both',
-    proxied: Boolean(server.ddns.proxied),
-    ttl: Number(server.ddns.ttl) || 1,
-    zone_id: server.ddns.zone_id || ''
+    domain: prevDdns.domain,
+    record_types: prevDdns.record_types || 'both',
+    proxied: Boolean(prevDdns.proxied),
+    ttl: Number(prevDdns.ttl) || 1,
+    zone_id: prevDdns.zone_id || ''
   }
 
-  // Optimistic toggle
-  server.ddns = { ...server.ddns, enabled: nextEnabled }
-  ddnsBusyMap[server.id] = true
+  // Optimistic toggle (immutable replacement guarantees activeDetailServer & table refresh immediately)
+  patchFleetServerDdns(target._key, { ...prevDdns, enabled: nextEnabled })
+  ddnsBusyMap[target.id] = true
   try {
     const { adminPost } = await getAdminApi()
     const res = await adminPost({
       action: 'ddns_save',
-      server_id: server.id,
+      server_id: target.id,
       config: nextCfg
-    }, server.apiIndex ?? selectedApiIndex.value ?? 0)
+    }, target.apiIndex ?? selectedApiIndex.value ?? 0)
     if (res.error) {
-      server.ddns = { ...server.ddns, enabled: prevEnabled }
+      patchFleetServerDdns(target._key, { ...prevDdns, enabled: prevEnabled })
       showAdminToast(res.error, 'error')
       return
     }
     if (res.data?.config) {
-      server.ddns = { ...server.ddns, ...res.data.config }
+      patchFleetServerDdns(target._key, { ...prevDdns, enabled: nextEnabled, ...res.data.config })
     }
     showAdminToast(t('ddnsSavedToast'), 'success')
   } finally {
-    ddnsBusyMap[server.id] = false
+    ddnsBusyMap[target.id] = false
   }
 }
 
@@ -896,6 +907,16 @@ const handleGoCloudflareSettings = () => {
 
 const handleServerMutated = async () => {
   await loadDashboard({ initial: false })
+}
+
+const handleServerDeleted = async (deletedId) => {
+  if (activeDetailServer.value && String(activeDetailServer.value.id) === String(deletedId)) {
+    activeDetailKey.value = ''
+  }
+  if (activePingServer.value && String(activePingServer.value.id) === String(deletedId)) {
+    activePingKey.value = ''
+  }
+  await handleServerMutated()
 }
 
 // Unified modal-first node editor entrypoint (narrow viewport / touch -> new Tab)
@@ -1491,8 +1512,17 @@ const handleOpenEditServer = async (server) => {
       :server="activeDetailServer"
       :sys-config="activeDetailServer?.sysConfig"
       :is-logged-in="appState.isLoggedIn.value"
+      :admin-mode="adminMode"
+      :ddns-busy="Boolean(activeDetailServer && ddnsBusyMap[activeDetailServer.id])"
+      :global-ddns-enabled="adminGlobalDdnsEnabled"
       :edit-loading="editHydrating"
       @edit-node="handleOpenEditServer"
+      @copy-cmd="srv => { copyCmdServer = srv }"
+      @toggle-ddns="handleToggleDdns"
+      @edit-ddns="handleEditDdns"
+      @sync-ddns="handleSyncDdns"
+      @delete-server="srv => { deleteServerTarget = srv }"
+      @go-cloudflare-settings="() => { activeDetailKey = ''; handleGoCloudflareSettings() }"
     />
 
     <!-- Homepage Quick Ping Modal (reuses subscribe=all WS, single /api/history/all) -->
@@ -1567,7 +1597,7 @@ const handleOpenEditServer = async (server) => {
         :server="deleteServerTarget"
         :api-index="deleteServerTarget?.apiIndex ?? selectedApiIndex"
         @close="deleteServerTarget = null"
-        @deleted="handleServerMutated"
+        @deleted="handleServerDeleted"
       />
     </template>
   </main>

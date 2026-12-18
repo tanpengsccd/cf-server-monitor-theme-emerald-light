@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import { adminPost, copyTextToClipboard } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { t } from '../../utils/i18n.js'
@@ -64,15 +65,33 @@ const confirmDelete = async () => {
     deleting.value = false
   }
 }
+
+const isVisible = computed(() => Boolean(props.open && props.server))
+useStackedModalLayer(isVisible, () => emit('close'), {
+  canClose: () => !deleting.value
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="open && server" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
+    <div
+      v-if="open && server"
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
+      @click.self="!deleting && emit('close')"
+    >
       <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl">
-        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
-          <h3 class="text-sm font-bold text-rose-600 dark:text-rose-400">{{ t('deleteServerTitle') }} · {{ server.name }}</h3>
-          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
+        <div class="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5">
+          <h3 class="truncate text-sm font-bold text-rose-600 dark:text-rose-400">{{ t('deleteServerTitle') }} · {{ server.name }}</h3>
+          <button
+            type="button"
+            :disabled="deleting"
+            :aria-label="t('close')"
+            :title="t('close')"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+            @click="emit('close')"
+          >
             <Icon icon="tabler:x" width="16" height="16" />
           </button>
         </div>

@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import {
   adminPost,
   DDNS_TTL_OPTIONS,
@@ -136,14 +137,21 @@ const saveDdns = async ({ syncNow = false } = {}) => {
     busy.value = ''
   }
 }
+
+const isVisible = computed(() => Boolean(props.open && props.server))
+useStackedModalLayer(isVisible, () => emit('close'), {
+  canClose: () => !busy.value
+})
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open && server"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
-      @click.self="emit('close')"
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
+      @click.self="!busy && emit('close')"
     >
       <div class="w-full max-w-[540px] rounded-2xl border border-border bg-card shadow-2xl">
         <!-- Header -->
@@ -163,7 +171,10 @@ const saveDdns = async ({ syncNow = false } = {}) => {
           </div>
           <button
             type="button"
-            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            :disabled="Boolean(busy)"
+            :aria-label="t('close')"
+            :title="t('close')"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             @click="emit('close')"
           >
             <Icon icon="tabler:x" width="16" height="16" />

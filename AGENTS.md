@@ -29,24 +29,24 @@
 | 设置页吸底保存栏 | `z-30` | `AdminSettingsView.vue` 底部保存条 |
 | 顶部导航栏 / 左侧栏 | `z-40` | `AppHeader.vue`、`AdminSidebar.vue` |
 | 主模态窗（一层弹窗） | `z-50` | `ModalDialog.vue`（`ServerDetailModal`、`PingQuickModal`）、`LiveConnectionTimeoutModal` |
-| 次级 / 编辑模态窗（二层弹窗） | `z-[55]` | `EditServerModal.vue`（叠加于详情模态窗之上） |
+| 次级 / 编辑模态窗（二层弹窗） | `z-[55]` | `EditServerModal.vue`、`QuickDdnsModal.vue`、`CopyCommandModal.vue`、`DeleteServerModal.vue`（叠加于详情模态窗之上） |
 | 全局 Toast 提示 | `z-[60]` | `App.vue` 全局通知条 |
 | `⌘K` 设置命令面板 | `z-[70]` | `SettingsCommandPalette.vue` |
 | 悬浮提示浮层 | `z-[90]` | `HoverTooltip.vue` |
 
-叠加模态窗（`z-[55]` 及以上）必须遵守两条硬性卫生规则：
-1. **Escape 键逐层关闭**：在 `window` 的**捕获阶段**监听 `keydown`（`addEventListener('keydown', fn, true)`），命中 `Escape` 时执行 `e.preventDefault(); e.stopPropagation()` 并只关闭最顶层弹窗，不得误关底层弹窗。
-2. **Body 滚动锁保存与恢复**：打开时记录先前的 `document.body.style.overflow` 再设为 `'hidden'`，关闭或卸载时恢复原值，确保关闭上层编辑弹窗后底层详情弹窗依然锁定背景滚动。
+叠加模态窗（`z-[55]` 及以上）统一通过 `src/composables/useStackedModalLayer.js` 落实两条硬性卫生规则（`ModalDialog.vue` 同步接入共享引用计数滚动锁）：
+1. **Escape 键逐层关闭**：在 `window` 的**捕获阶段**监听 `keydown`（`addEventListener('keydown', fn, true)`），命中 `Escape` 时执行 `e.preventDefault(); e.stopPropagation()` 并只关闭最顶层弹窗（提交繁忙态下按 `canClose` 拦截），不得误关底层弹窗。
+2. **Body 滚动锁引用计数保存与恢复**：经由 `acquireBodyScrollLock()` / `releaseBodyScrollLock()` 仅在计数 `0 -> 1` 时记录原始 `document.body.style.overflow` 并设为 `'hidden'`、仅在 `1 -> 0` 时恢复原值，确保任意叠加打开、同 tick 切换弹窗或逐层关闭后均不泄漏滚动锁。
 
 ---
 
 ## 2. 管理数据权威水合与 Gen-2 访客零管理 JS 边界
 
-1. **编辑前权威水合（防止覆盖私有字段）**：
-   - 公开接口（`/api/servers`、`/api/server`）不含管理员私有字段（`asset_meta`、`ddns`、自定义三网/四节点测速目标、流量超限策略 `traffic_overage_action` / `traffic_throttle_kbps`、`is_hidden`、`auto_update`、`offline_notify_disabled` 等）。
-   - 任何处于「访客预览模式」或独立 `ServerDetail.vue` 路由下触发的编辑弹窗，打开前必须调用 `src/utils/adminApi.js` 的 `hydrateAdminServerForEdit()` 按需拉取 `action: 'list'` 与 `action: 'get_settings'` 并通过 `mergeAdminServerFields()` 合并权威字段；若水合失败必须显式 Toast 报错并中止打开，严禁用残缺公开数据提交保存。
+1. **编辑前与详情管理区权威水合（防止覆盖私有字段）**：
+   - 公开接口（`/api/servers`、`/api/server`）不含管理员私有字段（`asset_meta`、`ddns`、协议诊断 `configured_mode`/`effective_mode`/`observed_protocol`/`last_fallback_reason`、自定义三网/四节点测速目标、流量超限策略 `traffic_overage_action` / `traffic_throttle_kbps`、`is_hidden`、`auto_update`、`offline_notify_disabled` 等）。
+   - 任何处于「访客预览模式」或独立 `ServerDetail.vue` 路由下触发的编辑弹窗及独立详情页管理模式，必须调用 `src/utils/adminApi.js` 的 `hydrateAdminServerForEdit()` 按需拉取 `action: 'list'` 与 `action: 'get_settings'`（含 `apiSecret`、`globalDdnsEnabled`）并通过 `mergeAdminServerFields()` 合并权威字段；若编辑前水合失败必须显式 Toast 报错并中止打开，严禁用残缺公开数据提交保存。
 2. **严格代码分割与合规审计（`test/complianceAudit.test.js`）**：
-   - 在访客可达页面（`Dashboard.vue`、`ServerDetail.vue`、`App.vue` 等）中，管理弹窗必须使用 `defineAsyncComponent(() => import(...))`，`adminApi.js` 必须使用动态 `import()` 并在确认已登录且用户触发操作后才加载，确保未登录访客下载 0 KB 后台 JS。
+   - 在访客可达页面与组件（`Dashboard.vue`、`ServerDetail.vue`、`ServerDetailContent.vue`、`App.vue` 等）中，管理详情面板（`src/components/admin/ServerDetailAdminPanel.vue`）及管理弹窗（`EditServerModal`、`QuickDdnsModal`、`CopyCommandModal`、`DeleteServerModal`）一律使用 `defineAsyncComponent(() => import(...))` 并仅在 `adminMode`（或管理员触发）时挂载；`adminApi.js` 必须动态 `import()`，确保未登录访客下载 0 KB 后台 JS。
    - 禁止在非后台文件中出现 `'/admin/api'`、`'save_settings'` 等后台路由字面量，禁止在前端引入 `setInterval` 轮询。
 
 ---

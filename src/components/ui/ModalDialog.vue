@@ -1,6 +1,7 @@
 <script setup>
 import ControlIcon from './ControlIcon.vue'
 import { onBeforeUnmount, watch } from 'vue'
+import { acquireBodyScrollLock, releaseBodyScrollLock } from '../../composables/useStackedModalLayer.js'
 import { t } from '../../utils/i18n.js'
 
 const props = defineProps({
@@ -22,22 +23,33 @@ const onKeydown = (e) => {
   }
 }
 
-watch(() => props.open, (isOpen) => {
-  if (typeof document === 'undefined') return
-  if (isOpen) {
+let scrollLocked = false
+
+const lock = () => {
+  if (scrollLocked) return
+  scrollLocked = true
+  if (typeof document !== 'undefined') {
     document.addEventListener('keydown', onKeydown)
-    document.body.style.overflow = 'hidden'
-  } else {
-    document.removeEventListener('keydown', onKeydown)
-    document.body.style.overflow = ''
   }
+  acquireBodyScrollLock()
+}
+
+const unlock = () => {
+  if (!scrollLocked) return
+  scrollLocked = false
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('keydown', onKeydown)
+  }
+  releaseBodyScrollLock()
+}
+
+watch(() => props.open, (isOpen) => {
+  if (isOpen) lock()
+  else unlock()
 }, { immediate: true })
 
 onBeforeUnmount(() => {
-  if (typeof document !== 'undefined') {
-    document.removeEventListener('keydown', onKeydown)
-    document.body.style.overflow = ''
-  }
+  unlock()
 })
 </script>
 

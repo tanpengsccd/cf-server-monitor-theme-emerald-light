@@ -6,16 +6,19 @@ import {
   areAdminRouteQueriesEqual,
   BILLING_CYCLES,
   buildAdminRouteQuery,
+  buildAssetSshCommand,
   buildCloudflareTokenTemplateUrl,
   buildCloudflareTurnstileDashboardUrl,
   ddnsFlagsToRecordTypes,
   ddnsRecordTypesToFlags,
+  hydrateAdminServerForEdit,
   isValidFqdn,
   mergeAdminServerFields,
   normalizeBillingCycle,
   normalizeGithubTreeUrl,
   parseBackupJson,
-  parseDdnsDomains
+  parseDdnsDomains,
+  toSafeHttpUrl
 } from '../src/utils/adminApi.js'
 import {
   buildAutoDiscoveryInstallCommand,
@@ -361,4 +364,170 @@ test('BILLING_CYCLES and normalizeBillingCycle match CFSM canonical schema value
   assert.equal(normalizeBillingCycle('semi_annual'), 'half_year')
   assert.equal(normalizeBillingCycle(''), 'month')
   assert.equal(normalizeBillingCycle(null), 'month')
+})
+
+test('mergeAdminServerFields passes through full protocol diagnostics, agent config, and custom probes', () => {
+  const live = {
+    id: 'srv-edge-1',
+    _key: '0:srv-edge-1',
+    name: 'Edge Public',
+    cpu: 18.2,
+    ip_v4_address: '198.51.100.22'
+  }
+  const adminSrv = {
+    id: 'srv-edge-1',
+    name: 'Edge Tokyo',
+    note: 'Primary relay',
+    is_hidden: 1,
+    auto_update: 1,
+    auto_renewal: 1,
+    offline_notify_disabled: 1,
+    collect_interval: 5,
+    report_interval: 60,
+    wss_report_interval: 2,
+    connection_mode: 'auto',
+    ping_mode: 'icmp',
+    interface: 'ens3',
+    rx_correction: 12.5,
+    tx_correction: 4.2,
+    traffic_overage_action: 'throttle',
+    traffic_throttle_kbps: 4096,
+    custom_ct: '203.0.113.1:443',
+    custom_cu: '203.0.113.2:443',
+    custom_cm: '203.0.113.3:443',
+    custom_bd: '203.0.113.4:443',
+    node_1: '192.0.2.10:80',
+    node_2: '192.0.2.11:80',
+    node_3: '192.0.2.12:80',
+    node_4: '192.0.2.13:80',
+    protocol_status: {
+      configured_mode: 'auto',
+      effective_mode: 'http',
+      observed_protocol: 'http',
+      last_fallback_reason: 'ws_handshake_timeout'
+    },
+    ddns: {
+      enabled: true,
+      domain: 'edge1.example.com,edge2.example.com',
+      record_types: 'both',
+      proxied: false,
+      ttl: 60,
+      last_synced_ipv4: '198.51.100.21',
+      ip_drifted: true
+    },
+    asset_meta: {
+      provider: 'ExampleCloud',
+      instance_id: 'i-demo-001',
+      ssh_host: '198.51.100.22',
+      ssh_user: 'ops',
+      ssh_port: 2222,
+      panel_url: 'https://panel.example.com/vm/1',
+      renewal_url: 'https://billing.example.com/renew/1'
+    }
+  }
+
+  const merged = mergeAdminServerFields(live, adminSrv, { apiIndex: 0 })
+  assert.equal(merged.configured_mode, 'auto')
+  assert.equal(merged.effective_mode, 'http')
+  assert.equal(merged.observed_protocol, 'http')
+  assert.equal(merged.last_fallback_reason, 'ws_handshake_timeout')
+  assert.equal(merged.note, 'Primary relay')
+  assert.equal(merged.collect_interval, 5)
+  assert.equal(merged.report_interval, 60)
+  assert.equal(merged.wss_report_interval, 2)
+  assert.equal(merged.connection_mode, 'auto')
+  assert.equal(merged.ping_mode, 'icmp')
+  assert.equal(merged.interface, 'ens3')
+  assert.equal(merged.rx_correction, 12.5)
+  assert.equal(merged.tx_correction, 4.2)
+  assert.equal(merged.auto_update, 1)
+  assert.equal(merged.auto_renewal, 1)
+  assert.equal(merged.offline_notify_disabled, 1)
+  assert.equal(merged.node_4, '192.0.2.13:80')
+  assert.equal(merged.ip_v4_address, '198.51.100.22')
+  assert.equal(merged._adminHydrated, true)
+
+  // Also works when live is absent (offline / admin-only record)
+  const adminOnly = mergeAdminServerFields(null, adminSrv, { apiIndex: 0 })
+  assert.equal(adminOnly.configured_mode, 'auto')
+  assert.equal(adminOnly.effective_mode, 'http')
+  assert.equal(adminOnly.observed_protocol, 'http')
+  assert.equal(adminOnly.last_fallback_reason, 'ws_handshake_timeout')
+  assert.equal(adminOnly._adminHydrated, true)
+})
+
+test('hydrateAdminServerForEdit returns merged admin fields plus apiSecret and globalDdnsEnabled', async () => {
+  const missing = await hydrateAdminServerForEdit(null, 0)
+  assert.equal(missing.error, 'Missing server id')
+  assert.equal(missing.apiSecret, '')
+  assert.equal(missing.globalDdnsEnabled, false)
+
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || '{}')
+    if (body.action === 'list') {
+      return new Response(JSON.stringify({
+        servers: [{
+          id: 'srv-hyd-1',
+          name: 'Hydrated Node',
+          is_hidden: 1,
+          configured_mode: 'auto',
+          effective_mode: 'ws',
+          observed_protocol: 'ws',
+          ddns: { enabled: true, domain: 'hyd.example.com', record_types: 'both' }
+        }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (body.action === 'get_settings') {
+      return new Response(JSON.stringify({
+        api_secret: 'demo_secret_placeholder',
+        settings: {
+          cf_dns_enabled: 'true',
+          ua: 'cfsm-custom'
+        }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ error: 'unexpected' }), { status: 400 })
+  }
+
+  try {
+    const res = await hydrateAdminServerForEdit({ id: 'srv-hyd-1', cpu: 42.1 }, 0)
+    assert.equal(res.error, '')
+    assert.equal(res.apiSecret, 'demo_secret_placeholder')
+    assert.equal(res.globalDdnsEnabled, true)
+    assert.equal(res.settings.ua, 'cfsm-custom')
+    assert.equal(res.server._adminHydrated, true)
+    assert.equal(res.server.cpu, 42.1)
+    assert.equal(res.server.effective_mode, 'ws')
+    assert.equal(res.server.ddns.domain, 'hyd.example.com')
+  } finally {
+    globalThis.fetch = origFetch
+  }
+})
+
+test('toSafeHttpUrl blocks non-http(s) links and buildAssetSshCommand builds safe copyable SSH commands', () => {
+  assert.equal(toSafeHttpUrl('https://panel.example.com/vm/1'), 'https://panel.example.com/vm/1')
+  assert.equal(toSafeHttpUrl('http://192.0.2.10:8080/login'), 'http://192.0.2.10:8080/login')
+  assert.equal(toSafeHttpUrl('javascript:alert(1)'), '')
+  assert.equal(toSafeHttpUrl('data:text/html,boom'), '')
+  assert.equal(toSafeHttpUrl('ftp://files.example.com'), '')
+  assert.equal(toSafeHttpUrl('not a url'), '')
+
+  assert.equal(
+    buildAssetSshCommand({ ssh_host: '198.51.100.12', ssh_user: 'root', ssh_port: 22 }),
+    'ssh root@198.51.100.12'
+  )
+  assert.equal(
+    buildAssetSshCommand({ ssh_host: '198.51.100.12', ssh_user: 'ops', ssh_port: 2222 }),
+    'ssh ops@198.51.100.12 -p 2222'
+  )
+  assert.equal(
+    buildAssetSshCommand({ ssh_host: '198.51.100.12' }),
+    'ssh 198.51.100.12'
+  )
+  assert.equal(
+    buildAssetSshCommand({ ssh_alias: 'jp-edge-1' }),
+    'ssh jp-edge-1'
+  )
+  assert.equal(buildAssetSshCommand({}), '')
 })

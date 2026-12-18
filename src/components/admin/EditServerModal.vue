@@ -1,7 +1,8 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import {
   adminPost,
   BILLING_CYCLES,
@@ -322,50 +323,9 @@ const submit = async () => {
   }
 }
 
-// Stacked-modal keyboard & scroll-lock hygiene:
-// Capture-phase Escape listener ensures pressing Esc closes ONLY this top editor modal
-// without closing an underlying ServerDetailModal, and preserves prior body overflow.
 const isVisible = computed(() => Boolean(props.open && props.server))
-let prevBodyOverflow = ''
-let bodyScrollLocked = false
-
-const onCaptureKeydown = (e) => {
-  if (e.key !== 'Escape' || !isVisible.value) return
-  e.preventDefault()
-  e.stopPropagation()
-  if (!saving.value) {
-    emit('close')
-  }
-}
-
-const lockModalLayer = () => {
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onCaptureKeydown, true)
-  }
-  if (typeof document !== 'undefined' && !bodyScrollLocked) {
-    prevBodyOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    bodyScrollLocked = true
-  }
-}
-
-const unlockModalLayer = () => {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', onCaptureKeydown, true)
-  }
-  if (typeof document !== 'undefined' && bodyScrollLocked) {
-    document.body.style.overflow = prevBodyOverflow
-    bodyScrollLocked = false
-  }
-}
-
-watch(isVisible, (visible) => {
-  if (visible) lockModalLayer()
-  else unlockModalLayer()
-}, { immediate: true })
-
-onBeforeUnmount(() => {
-  unlockModalLayer()
+useStackedModalLayer(isVisible, () => emit('close'), {
+  canClose: () => !saving.value
 })
 </script>
 
@@ -376,7 +336,7 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-modal="true"
       class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-3 backdrop-blur-[3px] sm:p-4"
-      @click.self="emit('close')"
+      @click.self="!saving && emit('close')"
     >
       <div class="flex max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card shadow-2xl">
         <div class="flex shrink-0 items-center justify-between border-b border-border/70 px-5 py-3.5">
@@ -384,7 +344,14 @@ onBeforeUnmount(() => {
             <h3 class="truncate text-sm font-bold text-foreground">{{ t('editBtn') }} · {{ form.name || server.name }}</h3>
             <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{{ form.id }}</p>
           </div>
-          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" @click="emit('close')">
+          <button
+            type="button"
+            :disabled="saving"
+            :aria-label="t('close')"
+            :title="t('close')"
+            class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+            @click="emit('close')"
+          >
             <Icon icon="tabler:x" width="16" height="16" />
           </button>
         </div>

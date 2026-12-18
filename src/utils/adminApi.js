@@ -369,19 +369,70 @@ export const fetchThemeStoreCatalog = async (apiIndex = 0) => {
 }
 
 /**
+ * Validates that a user-configured external link uses strictly http:// or https://.
+ * Returns normalized URL string or empty string for unsafe/invalid URLs.
+ */
+export const toSafeHttpUrl = (raw) => {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+    return url.href
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Builds a copy-ready single-line SSH command from private CMDB asset_meta fields.
+ */
+export const buildAssetSshCommand = (meta) => {
+  if (!meta || typeof meta !== 'object') return ''
+  const sanitizeToken = (v) => String(v || '').trim().replace(/[\r\n\t]/g, '')
+  const host = sanitizeToken(meta.ssh_host)
+  const user = sanitizeToken(meta.ssh_user)
+  const alias = sanitizeToken(meta.ssh_alias)
+  const portNum = Number(meta.ssh_port)
+  const validPort = Number.isInteger(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 22
+
+  if (host) {
+    const target = user ? `${user}@${host}` : host
+    return validPort !== 22 ? `ssh ${target} -p ${validPort}` : `ssh ${target}`
+  }
+  if (alias) {
+    return `ssh ${alias}`
+  }
+  return ''
+}
+
+/**
  * Merges an authoritative admin server record onto a live public server object.
  * Guarantees private/admin-only fields (asset_meta, ddns, custom ping targets,
- * traffic overage policy, hidden/auto-update flags, etc.) are never clobbered by
- * public telemetry payloads before opening EditServerModal.
+ * traffic overage policy, hidden/auto-update flags, protocol diagnostics, etc.)
+ * are never clobbered by public telemetry payloads before opening EditServerModal
+ * or rendering the admin detail panel.
  */
 export function mergeAdminServerFields(live, adminSrv, { apiIndex = 0, key = '', fallbackSortOrder = 0 } = {}) {
   if (!adminSrv || typeof adminSrv !== 'object') {
     return live || null
   }
   const resolvedKey = key || live?._key || `${apiIndex}:${adminSrv.id}`
+  const adminProto = adminSrv.protocol_status && typeof adminSrv.protocol_status === 'object'
+    ? adminSrv.protocol_status
+    : null
+  const configuredMode = adminSrv.configured_mode ?? adminProto?.configured_mode
+  const effectiveMode = adminSrv.effective_mode ?? adminProto?.effective_mode
+  const observedProtocol = adminSrv.observed_protocol ?? adminProto?.observed_protocol
+  const lastFallbackReason = adminSrv.last_fallback_reason ?? adminProto?.last_fallback_reason
+
   if (!live) {
     return {
       ...adminSrv,
+      configured_mode: configuredMode ?? adminSrv.connection_mode,
+      effective_mode: effectiveMode,
+      observed_protocol: observedProtocol,
+      last_fallback_reason: lastFallbackReason,
       _key: resolvedKey,
       apiIndex,
       sort_order: adminSrv.sort_order ?? fallbackSortOrder,
@@ -397,6 +448,7 @@ export function mergeAdminServerFields(live, adminSrv, { apiIndex = 0, key = '',
     name: adminSrv.name ?? live.name,
     server_group: adminSrv.server_group ?? live.server_group,
     region: adminSrv.region || live.region || '',
+    region_override: adminSrv.region_override ?? live.region_override,
     tags: adminSrv.tags ?? live.tags,
     note: adminSrv.note ?? live.note,
     price: adminSrv.price ?? live.price,
@@ -415,16 +467,18 @@ export function mergeAdminServerFields(live, adminSrv, { apiIndex = 0, key = '',
     wss_report_interval: adminSrv.wss_report_interval ?? live.wss_report_interval,
     connection_mode: adminSrv.connection_mode ?? live.connection_mode,
     protocol_status: adminSrv.protocol_status ?? live.protocol_status,
-    configured_mode: adminSrv.configured_mode ?? live.configured_mode,
-    effective_mode: adminSrv.effective_mode ?? live.effective_mode,
-    observed_protocol: adminSrv.observed_protocol ?? live.observed_protocol,
-    last_fallback_reason: adminSrv.last_fallback_reason ?? live.last_fallback_reason,
+    configured_mode: configuredMode ?? live.configured_mode,
+    effective_mode: effectiveMode ?? live.effective_mode,
+    observed_protocol: observedProtocol ?? live.observed_protocol,
+    last_fallback_reason: lastFallbackReason ?? live.last_fallback_reason,
     ping_mode: adminSrv.ping_mode ?? live.ping_mode,
     interface: adminSrv.interface ?? live.interface,
     auto_update: adminSrv.auto_update ?? live.auto_update,
     offline_notify_disabled: adminSrv.offline_notify_disabled ?? live.offline_notify_disabled,
     is_hidden: adminSrv.is_hidden ?? 0,
     sort_order: adminSrv.sort_order ?? fallbackSortOrder,
+    ip_v4_address: live.ip_v4_address || adminSrv.ip_v4_address || '',
+    ip_v6_address: live.ip_v6_address || adminSrv.ip_v6_address || '',
     asset_meta: adminSrv.asset_meta || null,
     ddns: adminSrv.ddns || null,
     custom_ct: adminSrv.custom_ct ?? live.custom_ct,
@@ -450,24 +504,50 @@ export function mergeAdminServerFields(live, adminSrv, { apiIndex = 0, key = '',
  */
 export async function hydrateAdminServerForEdit(server, apiIndex = 0) {
   if (!server?.id) {
-    return { error: 'Missing server id', server: null, settings: null }
+    return {
+      error: 'Missing server id',
+      server: null,
+      settings: null,
+      apiSecret: '',
+      globalDdnsEnabled: false
+    }
   }
   const [listRes, cfgRes] = await Promise.all([
     adminPost({ action: 'list' }, apiIndex),
     adminPost({ action: 'get_settings' }, apiIndex)
   ])
+  const settings = (!cfgRes.error && cfgRes.data?.settings) ? cfgRes.data.settings : null
+  const apiSecret = (!cfgRes.error && cfgRes.data?.api_secret) ? cfgRes.data.api_secret : ''
+  const globalDdnsEnabled = Boolean(
+    !cfgRes.error &&
+    (cfgRes.data?.settings?.cf_dns_enabled === true || cfgRes.data?.settings?.cf_dns_enabled === 'true')
+  )
   if (listRes.error) {
-    return { error: listRes.error, server: null, settings: cfgRes?.data?.settings || null }
+    return {
+      error: listRes.error,
+      server: null,
+      settings,
+      apiSecret,
+      globalDdnsEnabled
+    }
   }
   const rows = Array.isArray(listRes.data?.servers) ? listRes.data.servers : []
   const adminSrv = rows.find(item => String(item.id) === String(server.id))
   if (!adminSrv) {
-    return { error: 'Server not found in admin list', server: null, settings: cfgRes?.data?.settings || null }
+    return {
+      error: 'Server not found in admin list',
+      server: null,
+      settings,
+      apiSecret,
+      globalDdnsEnabled
+    }
   }
   return {
     error: '',
     server: mergeAdminServerFields(server, adminSrv, { apiIndex }),
-    settings: (!cfgRes.error && cfgRes.data?.settings) ? cfgRes.data.settings : {}
+    settings: settings || {},
+    apiSecret,
+    globalDdnsEnabled
   }
 }
 
