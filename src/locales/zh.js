@@ -384,6 +384,7 @@ export default {
   installModeCfsm: '独立非 root 用户 (cfsm)',
   ghProxyLabel: 'GitHub 加速代理',
   agentVersionLabel: '指定版本（可选）',
+  multiPanelInstallHint: '已安装探针？运行命令后，可按提示覆盖默认面板或新增实例，让多个面板共存。',
   instanceNameLabel: '多实例名称（可选）',
   batchEditTitle: '批量编辑节点',
   batchEditTip: '仅勾选需要统一修改的字段，未勾选字段保持各节点原值。',

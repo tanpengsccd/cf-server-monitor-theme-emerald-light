@@ -384,6 +384,7 @@ export default {
   installModeCfsm: 'Dedicated non-root user (cfsm)',
   ghProxyLabel: 'GitHub Proxy',
   agentVersionLabel: 'Agent Version (Optional)',
+  multiPanelInstallHint: 'Agent already installed? Choose whether to replace the default panel or add a parallel instance.',
   instanceNameLabel: 'Instance Name (Optional)',
   batchEditTitle: 'Batch Edit Servers',
   batchEditTip: 'Only checked fields will be applied to all selected servers.',

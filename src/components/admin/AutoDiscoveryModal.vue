@@ -68,7 +68,7 @@ const copyCmd = async () => {
 <template>
   <Teleport to="body">
     <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
-      <div class="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl">
+      <div class="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl">
         <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
           <h3 class="text-sm font-bold text-foreground">{{ t('autoDiscoveryTitle') }}</h3>
           <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
@@ -109,6 +109,7 @@ const copyCmd = async () => {
             <span>{{ t('serverAutoUpdate') }}</span>
           </label>
 
+          <p class="leading-relaxed text-muted-foreground">{{ t('multiPanelInstallHint') }}</p>
           <pre class="max-h-56 overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ command }}</pre>
         </div>
 

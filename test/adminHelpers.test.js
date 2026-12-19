@@ -74,7 +74,7 @@ test('installCommand builders generate valid Linux, Windows, Docker, Auto-Discov
     serverId: 'srv-123',
     secret: 'sec-456'
   })
-  assert.ok(linux.includes('install.sh'))
+  assert.ok(linux.includes('https://monitor.example.com/install-agent.sh'))
   assert.ok(linux.includes('-url=https://monitor.example.com/update'))
   assert.ok(linux.includes('-id=srv-123'))
   assert.ok(linux.includes('sec-456'))
@@ -94,6 +94,46 @@ test('installCommand builders generate valid Linux, Windows, Docker, Auto-Discov
     targetOs: 'linux'
   })
   assert.ok(uninstall.includes('uninstall'))
+})
+
+for (const build of [buildCustomInstallCommand, buildAutoDiscoveryInstallCommand]) {
+  for (const targetOs of ['linux', 'mac', 'windows']) {
+    test(`${build.name} uses the panel bootstrap and falls back to GitHub on ${targetOs}`, () => {
+      const panel = 'https://monitor.example.com/base'
+      const extension = targetOs === 'windows' ? 'ps1' : 'sh'
+      const upstream = `https://raw.githubusercontent.com/huilang-me/cfsm-agent/main/install.${extension}`
+      for (const ghProxy of ['', 'https://proxy.example.com/']) {
+        const options = { targetOs, ghProxy, instance: 'edge', serverId: 'srv-123' }
+        const command = build({ ...options, host: ` ${panel}/// ` })
+        const fallback = build({ ...options, host: '  ' })
+        assert.ok(command.includes(`'${panel}/install-agent.${extension}'`))
+        assert.ok(command.includes(`${panel}/update`))
+        assert.ok(command.includes('-instance=edge'))
+        assert.ok(fallback.includes(`'${ghProxy}${upstream}'`))
+        for (const cmd of [command, fallback]) {
+          assert.equal(cmd.includes(`--install-ghproxy='${ghProxy}'`), Boolean(ghProxy))
+        }
+        const uninstall = buildUninstallCommand({ ...options, host: panel })
+        assert.ok(uninstall.includes(`'${ghProxy}${upstream}'`))
+        assert.ok(uninstall.includes('uninstall -instance=edge'))
+      }
+    })
+  }
+
+  test(`${build.name} keeps the panel bootstrap inside the cfsm wrapper`, () => {
+    const command = build({ host: 'https://monitor.example.com', installMode: 'cfsm-user' })
+    assert.match(command, /runuser -u cfsm .*curl -fsSL 'https:\/\/monitor\.example\.com\/install-agent\.sh'/)
+  })
+}
+
+test('Docker installs use the requested image and skip the bootstrap', () => {
+  const command = buildCustomInstallCommand({
+    targetOs: 'docker', host: 'https://monitor.example.com', version: 'v1', ghProxy: 'https://proxy.example.com/'
+  })
+  assert.ok(command.startsWith('docker run '))
+  assert.ok(command.includes("WORKER_URL='https://monitor.example.com/update'"))
+  assert.ok(command.endsWith('ghcr.io/huilang-me/cfsm-agent:v1'))
+  assert.doesNotMatch(command, /install-agent|install-ghproxy/)
 })
 
 test('multi-FQDN DDNS helpers validate, deduplicate and convert A/AAAA checkbox flags', () => {
