@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
-import { adminPost, APPEARANCE_FIELDS, fetchThemeStoreCatalog, normalizeGithubTreeUrl } from '../../utils/adminApi.js'
+import { adminPost, fetchThemeStoreCatalog, normalizeGithubTreeUrl } from '../../utils/adminApi.js'
 import { currentLang, t } from '../../utils/i18n.js'
 
 const props = defineProps({
@@ -11,7 +11,6 @@ const props = defineProps({
 
 const loading = ref(false)
 const busy = ref('')
-const fullSettings = ref({})
 const currentThemeUrl = ref('')
 const currentAdminTheme = ref('builtin')
 const customAdminUrl = ref('')
@@ -26,7 +25,6 @@ const load = async () => {
       fetchThemeStoreCatalog(props.apiIndex).catch(() => [])
     ])
     if (!cfgRes.error && cfgRes.data?.settings) {
-      fullSettings.value = cfgRes.data.settings
       currentThemeUrl.value = cfgRes.data.settings.theme_url || ''
       currentAdminTheme.value = cfgRes.data.settings.admin_theme || 'builtin'
       customVisitorUrl.value = currentThemeUrl.value
@@ -72,21 +70,9 @@ const saveVisitorTheme = async (themeUrl) => {
   if (busy.value) return
   busy.value = `visitor:${themeUrl || 'builtin'}`
   try {
-    const appearancePayload = {}
-    for (const field of APPEARANCE_FIELDS) {
-      if (field === 'theme_options') continue
-      appearancePayload[field] = fullSettings.value[field] ?? ''
-    }
-    const existingThemeOpts = fullSettings.value.theme_options && typeof fullSettings.value.theme_options === 'object'
-      ? fullSettings.value.theme_options
-      : {}
     const res = await adminPost({
       action: 'save_settings',
-      settings: {
-        ...appearancePayload,
-        appearance_options: { theme_options: existingThemeOpts },
-        theme_url: themeUrl
-      }
+      settings: { theme_url: themeUrl }
     }, props.apiIndex)
     if (res.error) {
       showAdminToast(res.error, 'error')

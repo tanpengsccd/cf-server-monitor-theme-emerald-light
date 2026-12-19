@@ -96,6 +96,7 @@ const handleResponse = async (res, { autoRedirect, apiIndex, baseUrl, triggerTur
     const result = {
       error: payload?.error || DEFAULT_ERROR_MESSAGES[status] || 'Request failed',
       code: payload?.code || status,
+      shield: payload?.shield,
       message: payload?.message || null,
       status
     }
@@ -182,6 +183,8 @@ const request = async (method, url, body = null, options = {}) => {
 export const http = {
   getByIndex: (url, apiIndex = 0, options = {}) =>
     request('GET', url, null, { ...options, apiIndex }),
+  patchByIndex: (url, body, apiIndex = 0, options = {}) =>
+    request('PATCH', url, body, { ...options, apiIndex }),
   postByIndex: (url, body, apiIndex = 0, options = {}) =>
     request('POST', url, body, { ...options, apiIndex }),
   getAll: async (url, options = {}) => {

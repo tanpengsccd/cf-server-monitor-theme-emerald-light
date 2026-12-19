@@ -147,3 +147,27 @@ if (unexpected.length > 0) {
   throw new Error(`Unexpected build artifacts in dist/: ${unexpected.join(', ')}`)
 }
 console.log('[build:static] Verified Gen-2 dist/ contents:', entries)
+
+// Panel resources must survive the Edge allowlist. Check the generated entries
+// and their hashed dependencies, including CSS fonts and lazy JS modules.
+const assets = fs.readdirSync(path.join(distDir, 'assets'), { recursive: true })
+for (const file of ['index.html', 'admin.html', ...assets.map(name => 'assets/' + name)]) {
+  if (/\.map(?:$|[?#])/i.test(file)) throw new Error('Unexpected source map: ' + file)
+  if (!/\.(?:css|js|html)$/.test(file)) continue
+  const content = fs.readFileSync(path.join(distDir, file), 'utf8')
+  if (/sourceMappingURL=|["'`]\/?(?:files\/world\.|clearHistory["'`]|updateDatabase["'`])|api\.iconify\.design/.test(content)) {
+    throw new Error('Unexpected resource reference in ' + file)
+  }
+  const references = file.endsWith('.html')
+    ? /(?:src|href)="([^"]+)"/g
+    : file.endsWith('.css') ? /url\(["']?([^"')]+)["']?\)/g : /["'`](\.\/[^"'`\s]+\.(?:js|css))["'`]/g
+  for (const [, raw] of content.matchAll(references)) {
+    if (raw === '/favicon.ico' || raw.startsWith('data:')) continue
+    const url = new URL(raw, 'https://example.com/' + file)
+    if (url.origin !== 'https://example.com' || !url.pathname.startsWith('/assets/') ||
+        !fs.existsSync(path.join(distDir, url.pathname))) {
+      throw new Error('Unexpected asset in ' + file + ' → ' + raw)
+    }
+  }
+}
+console.log('[build:static] Edge asset check passed (%d assets, no source maps)', assets.length)

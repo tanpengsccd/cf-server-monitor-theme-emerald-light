@@ -308,6 +308,16 @@ export const adminPost = (payload, apiIndex = 0, options = {}) => {
   })
 }
 
+export const saveChangedSettings = (settings, apiIndex) => {
+  // The legacy action demands both Turnstile keys in the enable request.
+  // The partial API can reuse stored keys without retransmitting them.
+  const enabling = settings.turnstile_enabled === 'true' || settings.turnstile_login_enabled === 'true'
+  if (enabling && (!settings.turnstile_site_key || !settings.turnstile_secret_key)) {
+    return http.patchByIndex('/api/v1/settings', { settings }, apiIndex, { autoRedirect: false })
+  }
+  return adminPost({ action: 'save_settings', settings }, apiIndex)
+}
+
 export const loginErrorKey = ({ error, code, status, needsTurnstile }, passkey = false) => {
   for (const value of [error, code]) {
     if (['invalidCredentials', 'verificationFailed', 'missingCredentials'].includes(value)) return value
@@ -369,8 +379,8 @@ export const adminUploadImage = async (file, type = 'bg', apiIndex = 0) => {
   return { data, status: res.status }
 }
 
-export const adminDbAction = async (path, apiIndex = 0) => {
-  return http.postByIndex(path, {}, apiIndex, {
+export const adminDbAction = async (path, apiIndex = 0, body = {}) => {
+  return http.postByIndex(path, body, apiIndex, {
     includeAuth: true,
     includeTurnstileVerified: true,
     autoRedirect: false

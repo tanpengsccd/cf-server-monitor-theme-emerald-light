@@ -12,7 +12,7 @@ import { getRegionCoord, getRegionDisplayName } from '../utils/regionNames.js'
 
 const MAP_NAME = 'cfsm_world_2d'
 
-// Module-level cache so toggling map off/on never re-fetches /files/world.zh.json
+// Module-level cache so toggling map off/on never re-fetches /static/files/world.zh.json
 let geoLoadPromise = null
 let cachedCodeToFeatureNames = null
 let cachedFeatureNameToCode = null
@@ -24,7 +24,7 @@ async function ensureWorldMapRegistered() {
 
   geoLoadPromise = (async () => {
     try {
-      const url = getBackendStaticAssetUrl('files/world.zh.json', 0)
+      const url = getBackendStaticAssetUrl('static/files/world.zh.json', 0)
       const res = await fetch(url)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const raw = await res.json()
@@ -308,7 +308,7 @@ const option = computed(() => {
     }
   }
 
-  // Graceful fallback if /files/world.zh.json is unavailable
+  // Graceful fallback if /static/files/world.zh.json is unavailable
   const gridColor = dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)'
   return {
     animation: perf.enableChartAnimation,

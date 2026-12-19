@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { showAdminToast } from '../composables/useAdminSession.js'
 import { fetchHistoryAll, getFlagRegionCode, isServerOnline } from '../utils/api.js'
 import { buildAdminEntryUrl, getBackendStaticAssetUrl } from '../utils/config.js'
+import { shields } from '../utils/shieldMonitor.js'
 import { DEFAULT_HISTORY_HOURS } from '../utils/constants.js'
 import { formatAgentVersion, formatBytes, formatMb, formatSpeed, getUsageTone, hasValidDiskIo, parseGpuInfo, parseLoadAvg } from '../utils/format.js'
 import { currentLang, t } from '../utils/i18n.js'
@@ -54,6 +55,7 @@ const RANGE_OPTIONS = [
 
 const selectedHours = ref(DEFAULT_HISTORY_HOURS)
 const historyRows = ref([])
+const historyDeferred = ref(false)
 const historyLoading = ref(false)
 const historyError = ref('')
 const guestBlocked = ref(false)
@@ -71,8 +73,9 @@ const loadHistory = async (hours = selectedHours.value) => {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const rows = await fetchHistoryAll(props.server.id, hours, props.server.apiIndex || 0)
+    const { rows, degraded } = await fetchHistoryAll(props.server.id, hours, props.server.apiIndex || 0)
     if (seq !== requestSeq) return
+    historyDeferred.value = degraded
     historyRows.value = rows
   } catch (err) {
     if (seq !== requestSeq) return
@@ -108,6 +111,10 @@ watch(
   },
   { immediate: true }
 )
+
+watch(() => shields.has(props.server.apiIndex || 0), (active, previous) => {
+  if (!active && previous) loadHistory()
+})
 
 const online = computed(() => props.server._metrics?.online ?? isServerOnline(props.server))
 const cpuPct = computed(() => Math.max(0, Math.min(100, Number(props.server.cpu) || 0)))
@@ -471,6 +478,10 @@ const handleCopyIp = async (ip) => {
       <button type="button" class="underline" @click="loadHistory(selectedHours)">{{ t('retry') }}</button>
     </div>
 
+    <div v-else-if="historyDeferred" role="status" class="flex items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/30 bg-emerald-500/5 px-4 py-8 text-xs leading-5 text-emerald-800 dark:text-emerald-200">
+      <Icon icon="tabler:shield-pause" width="18" class="shrink-0" />
+      {{ t('shieldHistory') }}
+    </div>
     <div v-else-if="historyRows.length === 0" class="py-8 text-center text-xs text-muted-foreground">
       {{ t('noHistoryData') }}
     </div>

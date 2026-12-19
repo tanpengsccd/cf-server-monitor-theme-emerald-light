@@ -8,6 +8,8 @@ import { sources, clock as nowTick, connectedCount, retryFleet, observeSource, s
 import { nodeMetrics } from '../utils/metricCatalog.js'
 import { TIME } from '../utils/constants.js'
 import ColumnManagerPopover from '../components/ColumnManagerPopover.vue'
+import ShieldBanner from '../components/ShieldBanner.vue'
+import { monitorSite, observeShield, shields } from '../utils/shieldMonitor.js'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import NodeCard from '../components/NodeCard.vue'
 import NodeList from '../components/NodeList.vue'
@@ -361,9 +363,34 @@ const connectSockets = () => {
 
   for (const [apiIndex, ids] of serverIdsByApiIndex.entries()) {
     if (!ids) continue
-    const sock = createLiveSocket(
-      'all',
-      {
+    const sock = monitorSite(apiIndex, {
+      async read() {
+        const data = await fetchServersAll(apiIndex)
+        const shield = data.shields.get(apiIndex)
+        return data.errors.length && !shield ? null : { ...data, shield }
+      },
+      onSnapshot(data) {
+        if (data.errors.length) return
+        const site = sources.value[apiIndex]
+        site.snapshotAt = site.lastSuccess = nowTick.value = Date.now()
+        site.awaitingSample = false
+        configs.value[apiIndex] = displayConfig(apiIndex)
+        serverIdsByApiIndex.set(apiIndex, data.serverIdsByApiIndex.get(apiIndex))
+        fleet.value = [...fleet.value.filter(s => s.apiIndex < apiIndex), ...data.servers,
+          ...fleet.value.filter(s => s.apiIndex > apiIndex)]
+        if (sources.value.length === 1) regionStats.value = data.regionStats
+        loadError.value = ''
+        if (adminMode.value && apiIndex === selectedApiIndex.value) loadAdminOverlay()
+      },
+      onPause() {
+        for (const key of pendingSamples.keys()) {
+          if (key.startsWith(`${apiIndex}:`)) pendingSamples.delete(key)
+        }
+        if (!pendingSamples.size) clearFlushTimer()
+        if (!connectedCount.value) appState.setWsStatus('shield')
+      },
+      connect: handlers => createLiveSocket('all', {
+        ...handlers,
         timeoutMinutes,
         onBatchSample: enqueueSample,
         onStatus: ({ connected, reason }) => {
@@ -379,10 +406,8 @@ const connectSockets = () => {
           appState.setWsStatus('disconnected')
           showTimeoutModal.value = true
         }
-      },
-      apiIndex,
-      ids
-    )
+      }, apiIndex, serverIdsByApiIndex.get(apiIndex))
+    })
     liveSockets.set(apiIndex, sock)
   }
 }
@@ -412,7 +437,7 @@ const loadAdminOverlay = async () => {
     ])
     if (destroyed || !adminMode.value || request !== overlayRequest || selectedApiIndex.value !== apiIdx) return
 
-    if (!cfgRes.error && cfgRes.data) {
+    if (!cfgRes.error && cfgRes.data?.settings) {
       adminApiSecret.value = cfgRes.data.api_secret || ''
       adminSettings.value = cfgRes.data.settings || {}
       adminSettingsLoaded.value = true
@@ -420,6 +445,11 @@ const loadAdminOverlay = async () => {
         adminSettings.value.cf_dns_enabled === true ||
         adminSettings.value.cf_dns_enabled === 'true'
       )
+    } else {
+      adminSettingsLoaded.value = false
+      adminSettings.value = {}
+      adminApiSecret.value = ''
+      showAdminToast(cfgRes.error || t('loadError'), 'error')
     }
 
     if (!listRes.error && Array.isArray(listRes.data?.servers)) {
@@ -463,6 +493,7 @@ const loadAdminOverlay = async () => {
 
 let loadRequest = 0
 const loadDashboard = async ({ initial = false } = {}) => {
+  if (document.hidden) return
   if (initial) loading.value = true
   loadError.value = ''
   hasCorsError.value = false
@@ -471,7 +502,13 @@ const loadDashboard = async ({ initial = false } = {}) => {
   const data = await fetchServersAll()
   if (destroyed || request !== loadRequest) return
 
-  if (!fleet.value.length && data.servers.length === 0 && data.errors.length > 0) {
+  closeAllSockets()
+  for (const [index, shield] of data.shields) observeShield(index, shield)
+  for (const { apiIndex } of data.errors) {
+    if (shields.has(apiIndex)) data.serverIdsByApiIndex.set(apiIndex, [])
+  }
+
+  if (!fleet.value.length && !data.serverIdsByApiIndex.size && data.servers.length === 0 && data.errors.length > 0) {
     const firstErr = data.errors[0]
     if (firstErr.needsTurnstile) {
       loading.value = false
@@ -483,7 +520,6 @@ const loadDashboard = async ({ initial = false } = {}) => {
     return
   }
 
-  closeAllSockets()
   const failed = new Set(data.errors.map(e => e.apiIndex))
   nowTick.value = Date.now()
   sources.value = getApiBases().map((base, index) => {
@@ -524,7 +560,7 @@ watch([adminMode, selectedApiIndex], () => {
   overlayRequest++
   selectedIds.value = []
   batchMode.value = false
-  showBatchEditModal.value = false
+  showBatchEditModal.value = showAutoDiscoveryModal.value = false
   quickDdnsServer.value = copyCmdServer.value = deleteServerTarget.value = editServerTarget.value = null
   adminSettingsLoaded.value = false
   adminSettings.value = {}
@@ -905,6 +941,15 @@ const handleGoCloudflareSettings = () => {
   }
 }
 
+const openCommand = (server = null) => {
+  if (!adminMode.value || !adminSettingsLoaded.value || !adminApiSecret.value) {
+    showAdminToast(t('loadError'), 'error')
+    return
+  }
+  if (server) copyCmdServer.value = server
+  else showAutoDiscoveryModal.value = true
+}
+
 const handleServerMutated = async () => {
   await loadDashboard({ initial: false })
 }
@@ -973,6 +1018,7 @@ const handleOpenEditServer = async (server) => {
 
 <template>
   <main ref="root" @pointerdown="freezeOrder" @keydown="freezeOrder" @wheel.passive="freezeOrder" @touchmove.passive="freezeOrder" :data-band="band" class="cf-dashboard min-w-0 mx-auto w-full max-w-[1360px] flex-1 space-y-4 px-4 py-4">
+    <ShieldBanner />
     <!-- Optional Server-Configured Announcement Banner (theme_options) -->
     <div
       v-if="themeOptions.alertEnabled && (themeOptions.alertTitle || themeOptions.alertContent)"
@@ -1119,7 +1165,8 @@ const handleOpenEditServer = async (server) => {
             <button
               type="button"
               class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-              @click="showAutoDiscoveryModal = true"
+              :aria-label="t('autoDiscoveryBtn')"
+              @click="openCommand()"
             >
               <Icon icon="tabler:radar" width="14" height="14" class="text-emerald-600 dark:text-emerald-400" />
               <span class="hidden sm:inline">{{ t('autoDiscoveryBtn') }}</span>
@@ -1478,7 +1525,7 @@ const handleOpenEditServer = async (server) => {
         @toggle-ddns="handleToggleDdns"
         @edit-ddns="handleEditDdns"
         @sync-ddns="handleSyncDdns"
-        @copy-cmd="srv => { copyCmdServer = srv }"
+        @copy-cmd="openCommand"
         @edit-server="handleOpenEditServer"
         @delete-server="srv => { deleteServerTarget = srv }"
         @toggle-select="handleToggleSelect"
@@ -1517,7 +1564,7 @@ const handleOpenEditServer = async (server) => {
       :global-ddns-enabled="adminGlobalDdnsEnabled"
       :edit-loading="editHydrating"
       @edit-node="handleOpenEditServer"
-      @copy-cmd="srv => { copyCmdServer = srv }"
+      @copy-cmd="openCommand"
       @toggle-ddns="handleToggleDdns"
       @edit-ddns="handleEditDdns"
       @sync-ddns="handleSyncDdns"
@@ -1576,18 +1623,22 @@ const handleOpenEditServer = async (server) => {
         @saved="handleServerMutated"
       />
       <CopyCommandModal
+        :key="`command-${selectedApiIndex}`"
         :open="Boolean(copyCmdServer)"
         :server="copyCmdServer"
         :api-secret="adminApiSecret"
+        :settings="adminSettings"
         :site-ua="adminSettings.ua || 'cfsm'"
         :api-index="copyCmdServer?.apiIndex ?? selectedApiIndex"
         @close="copyCmdServer = null"
         @open-edit="srv => { copyCmdServer = null; handleOpenEditServer(srv) }"
       />
       <AutoDiscoveryModal
+        :key="`discovery-${selectedApiIndex}`"
         :open="showAutoDiscoveryModal"
         :enabled="Boolean(adminSettings.auto_discovery === true || adminSettings.auto_discovery === 'true')"
         :api-secret="adminApiSecret"
+        :settings="adminSettings"
         :site-ua="adminSettings.ua || 'cfsm'"
         :api-index="selectedApiIndex"
         @close="showAutoDiscoveryModal = false"

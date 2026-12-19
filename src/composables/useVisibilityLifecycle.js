@@ -6,7 +6,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
  * - When visible again, perform 1 REST refresh appropriate to current page, then reconnect WS.
  */
 export function useVisibilityLifecycle({ onHide, onShow }) {
-  let wasHidden = false
+  let wasHidden = Boolean(globalThis.document?.hidden)
 
   const handleVisibilityChange = () => {
     if (typeof document === 'undefined') return

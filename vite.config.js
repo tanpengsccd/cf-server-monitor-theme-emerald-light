@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
+import { localIcons } from './scripts/local-icons.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -55,6 +56,7 @@ export default defineConfig(({ mode }) => {
       __THEME_GIT_HASH__: JSON.stringify(getCommitHash())
     },
     plugins: [
+      localIcons(),
       vue(),
       tailwindcss()
     ],
@@ -90,6 +92,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
+      sourcemap: false,
       // Strict font-src allows local files. Keep Vite's default limit for other assets.
       assetsInlineLimit: filePath => /\.woff2?$/i.test(filePath) ? false : undefined,
       emptyOutDir: true,

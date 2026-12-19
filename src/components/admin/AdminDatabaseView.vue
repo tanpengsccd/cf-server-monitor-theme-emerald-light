@@ -74,7 +74,7 @@ const upgradeDb = async () => {
   if (busy.value) return
   busy.value = 'upgrade'
   try {
-    const res = await adminDbAction('/updateDatabase', props.apiIndex)
+    const res = await adminDbAction('/api/v1/maintenance/upgrade-db', props.apiIndex)
     if (res.error) showAdminToast(res.error, 'error')
     else showAdminToast('Database upgraded ✓', 'success')
   } finally {
@@ -86,7 +86,7 @@ const clearHistory = async () => {
   if (busy.value || !window.confirm(t('dbClearConfirm'))) return
   busy.value = 'clear'
   try {
-    const res = await adminDbAction('/clearHistory', props.apiIndex)
+    const res = await adminDbAction('/api/v1/maintenance/clear-history', props.apiIndex, { confirm: true })
     if (res.error) showAdminToast(res.error, 'error')
     else showAdminToast('History cleared ✓', 'success')
   } finally {

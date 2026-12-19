@@ -1,14 +1,18 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { showAdminToast, useAdminSession } from '../../composables/useAdminSession.js'
 import {
   adminPost,
+  saveChangedSettings,
   adminUploadImage,
   buildCloudflareTokenTemplateUrl,
   buildCloudflareTurnstileDashboardUrl
 } from '../../utils/adminApi.js'
-import { t } from '../../utils/i18n.js'
+import SecurityCenter from './SecurityCenter.vue'
+import { changedSettings, securityForm } from './securitySettings.js'
+import { getApiBaseByIndex } from '../../utils/config.js'
+import { currentLang, t } from '../../utils/i18n.js'
 import LockedControlGuard from './LockedControlGuard.vue'
 import SegmentedControl from './SegmentedControl.vue'
 
@@ -20,7 +24,12 @@ const emit = defineEmits(['go-servers', 'settings-loaded'])
 
 const { activeSettingsSection, adminGlobalDdnsEnabled, highlightedSettingId } = useAdminSession()
 
-const loading = ref(false)
+const baseline = shallowRef(null)
+const security = reactive(securityForm({}))
+const panel = new URL(getApiBaseByIndex(props.apiIndex)).hostname
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+const loading = ref(true)
 const saving = ref(false)
 const testingDdns = ref(false)
 const ddnsTestStatus = ref(null) // { ok, text }
@@ -272,14 +281,17 @@ const yesterdayQuotaRows = computed(() => buildQuotaRows(d1Usage.value?.yesterda
 const isTrue = (v) => v === true || v === 'true' || v === 1 || v === '1'
 
 const loadSettings = async () => {
+  if (disposed) return
   loading.value = true
   try {
     const res = await adminPost({ action: 'get_settings' }, props.apiIndex)
+    if (disposed) return
     if (res.error || !res.data?.settings) {
       showAdminToast(res.error || 'Failed to load settings', 'error')
       return
     }
     const s = res.data.settings
+    Object.assign(security, securityForm(s))
     form.site_title = s.site_title || ''
     form.display_mode = s.display_mode || 'table'
     form.preferred_theme = s.preferred_theme || 'auto'
@@ -350,6 +362,7 @@ const loadSettings = async () => {
     }
 
     changePassword.value = !form.password_configured
+    baseline.value = serializeSettings()
     emit('settings-loaded', { settings: s, apiSecret: res.data.api_secret || '' })
   } finally {
     loading.value = false
@@ -529,107 +542,113 @@ const sendTestNotification = async () => {
   }
 }
 
-const saveAllSettings = async () => {
-  if (saving.value) return
-  let parsedThemeOptions = {}
-  try {
-    const raw = String(form.theme_options || '').trim()
-    parsedThemeOptions = raw ? JSON.parse(raw) : {}
-  } catch {
-    showAdminToast('Invalid theme_options JSON', 'error')
-    return
+const serializeSettings = () => {
+  const settingsPayload = {
+    ...security,
+    site_title: form.site_title,
+    display_mode: form.display_mode,
+    preferred_theme: form.preferred_theme,
+    default_language: form.default_language,
+    admin_theme: form.admin_theme || 'builtin',
+    custom_bg: form.custom_bg,
+    custom_bg_mobile: form.custom_bg_mobile,
+    favicon: form.favicon,
+    custom_head: form.custom_head,
+    custom_script: form.custom_script,
+    csp_static: form.csp_static,
+    csp_api: form.csp_api,
+    csp_frame_ancestors: form.csp_frame_ancestors,
+    csp_admin_frame_ancestors: form.csp_admin_frame_ancestors,
+    theme_options: form.theme_options,
+    is_public: form.is_public ? 'true' : 'false',
+    auto_discovery: form.auto_discovery ? 'true' : 'false',
+    show_price: form.show_price ? 'true' : 'false',
+    show_expire: form.show_expire ? 'true' : 'false',
+    show_tf: form.show_tf ? 'true' : 'false',
+    show_three_net_details: form.show_three_net_details ? 'true' : 'false',
+    wss_report_enabled: form.wss_report_enabled ? 'true' : 'false',
+    frontend_ws_timeout_minutes: String(Math.max(0, Number(form.frontend_ws_timeout_minutes) || 0)),
+    long_history_points: String(Number(form.long_history_points) || 120),
+    notification_timezone: form.notification_timezone.trim() || 'Asia/Shanghai',
+    tg_notify: String(form.tg_notify || '0'),
+    tg_bot_token: tgChannelEnabled.value ? form.tg_bot_token : '',
+    tg_chat_id: tgChannelEnabled.value ? form.tg_chat_id : '',
+    notification_language: form.notification_language,
+    expire_reminder: String(form.expire_reminder || '0'),
+    expire_notification_time: String(form.expire_notification_time || '12'),
+    traffic_alert_threshold: String(Math.max(0, Math.min(100, Number(form.traffic_alert_threshold) || 0))),
+    notification_webhook_enabled: form.notification_webhook_enabled ? 'true' : 'false',
+    notification_webhook_url: form.notification_webhook_url,
+    notification_webhook_method: form.notification_webhook_method,
+    notification_webhook_format: form.notification_webhook_format,
+    notification_webhook_headers: form.notification_webhook_headers,
+    notification_webhook_body: form.notification_webhook_body,
+    notification_template: form.notification_template,
+    // Unified Cloudflare token shared seamlessly by D1 Quota + DDNS
+    cloudflare_account_id: form.cloudflare_account_id.trim(),
+    cloudflare_token: form.cloudflare_token.trim(),
+    cf_dns_enabled: (hasCfToken.value && form.cf_dns_enabled) ? 'true' : 'false',
+    cf_dns_notify: form.cf_dns_notify ? 'true' : 'false',
+    cf_dns_zone_id: form.cf_dns_zone_id.trim(),
+    username: form.username.trim(),
+    turnstile_enabled: (hasTurnstileKeys.value && form.turnstile_enabled) ? 'true' : 'false',
+    turnstile_login_enabled: (hasTurnstileKeys.value && form.turnstile_login_enabled) ? 'true' : 'false',
+    turnstile_site_key: form.turnstile_site_key.trim(),
+    turnstile_secret_key: form.turnstile_secret_key.trim(),
+    ua: form.ua.trim() || 'cfsm',
+    app_password: form.app_password.trim(),
+    custom_ct_name: form.custom_ct_name, custom_ct: form.custom_ct,
+    custom_cu_name: form.custom_cu_name, custom_cu: form.custom_cu,
+    custom_cm_name: form.custom_cm_name, custom_cm: form.custom_cm,
+    custom_bd_name: form.custom_bd_name, custom_bd: form.custom_bd,
+    node_1_name: form.node_1_name, node_1: form.node_1,
+    node_2_name: form.node_2_name, node_2: form.node_2,
+    node_3_name: form.node_3_name, node_3: form.node_3,
+    node_4_name: form.node_4_name, node_4: form.node_4
   }
+  if (changePassword.value && form.password) settingsPayload.password = form.password
+  if (form.jwt_secret.trim()) settingsPayload.jwt_secret = form.jwt_secret.trim()
+  return settingsPayload
+}
+
+const dirty = computed(() => baseline.value && JSON.stringify(serializeSettings()) !== JSON.stringify(baseline.value))
+const errors = {
+  invalidHost: ['请输入合法域名，面板列表仅支持逗号分隔的纯域名', 'Use valid hostnames and a comma-separated panel list'],
+  sameHost: ['上报域不能与面板域相同', 'Report and panel hosts must differ'],
+  invalidPath: ['路径须为 8–128 位字母、数字、斜杠、下划线或连字符，避开系统保留路径', 'Use 8–128 URL-safe characters outside reserved paths'],
+  invalidZone: ['请检查 Zone ID 格式', 'Check the Zone ID format'],
+  invalidToken: ['令牌须为 1–256 个可见 ASCII 字符且不含空格', 'Use up to 256 visible ASCII characters without spaces']
+}
+const saveAllSettings = async () => {
+  if (saving.value || !dirty.value) return
   if (changePassword.value && form.password && form.password !== form.confirm_password) {
     showAdminToast('Passwords do not match', 'error')
     return
   }
   saving.value = true
   try {
-    const unifiedCfToken = form.cloudflare_token.trim()
-    const settingsPayload = {
-      site_title: form.site_title,
-      display_mode: form.display_mode,
-      preferred_theme: form.preferred_theme,
-      default_language: form.default_language,
-      admin_theme: form.admin_theme || 'builtin',
-      custom_bg: form.custom_bg,
-      custom_bg_mobile: form.custom_bg_mobile,
-      favicon: form.favicon,
-      custom_head: form.custom_head,
-      custom_script: form.custom_script,
-      csp_static: form.csp_static,
-      csp_api: form.csp_api,
-      csp_frame_ancestors: form.csp_frame_ancestors,
-      csp_admin_frame_ancestors: form.csp_admin_frame_ancestors,
-      appearance_options: { theme_options: parsedThemeOptions },
-      is_public: form.is_public ? 'true' : 'false',
-      auto_discovery: form.auto_discovery ? 'true' : 'false',
-      show_price: form.show_price ? 'true' : 'false',
-      show_expire: form.show_expire ? 'true' : 'false',
-      show_tf: form.show_tf ? 'true' : 'false',
-      show_three_net_details: form.show_three_net_details ? 'true' : 'false',
-      wss_report_enabled: form.wss_report_enabled ? 'true' : 'false',
-      frontend_ws_timeout_minutes: String(Math.max(0, Number(form.frontend_ws_timeout_minutes) || 0)),
-      long_history_points: String(Number(form.long_history_points) || 120),
-      notification_timezone: form.notification_timezone.trim() || 'Asia/Shanghai',
-      tg_notify: String(form.tg_notify || '0'),
-      tg_bot_token: tgChannelEnabled.value ? form.tg_bot_token : '',
-      tg_chat_id: tgChannelEnabled.value ? form.tg_chat_id : '',
-      notification_language: form.notification_language,
-      expire_reminder: String(form.expire_reminder || '0'),
-      expire_notification_time: String(form.expire_notification_time || '12'),
-      traffic_alert_threshold: String(Math.max(0, Math.min(100, Number(form.traffic_alert_threshold) || 0))),
-      notification_webhook_enabled: form.notification_webhook_enabled ? 'true' : 'false',
-      notification_webhook_url: form.notification_webhook_url,
-      notification_webhook_method: form.notification_webhook_method,
-      notification_webhook_format: form.notification_webhook_format,
-      notification_webhook_headers: form.notification_webhook_headers,
-      notification_webhook_body: form.notification_webhook_body,
-      notification_template: form.notification_template,
-      // Unified Cloudflare token shared seamlessly by D1 Quota + DDNS
-      cloudflare_account_id: form.cloudflare_account_id.trim(),
-      cloudflare_token: unifiedCfToken,
-      cf_dns_enabled: (hasCfToken.value && form.cf_dns_enabled) ? 'true' : 'false',
-      cf_dns_notify: form.cf_dns_notify ? 'true' : 'false',
-      cf_dns_reuse_cf_token: 'true',
-      cf_dns_token: '',
-      cf_dns_zone_id: form.cf_dns_zone_id.trim(),
-      username: form.username.trim(),
-      turnstile_enabled: (hasTurnstileKeys.value && form.turnstile_enabled) ? 'true' : 'false',
-      turnstile_login_enabled: (hasTurnstileKeys.value && form.turnstile_login_enabled) ? 'true' : 'false',
-      turnstile_site_key: form.turnstile_site_key.trim(),
-      turnstile_secret_key: form.turnstile_secret_key.trim(),
-      ua: form.ua.trim() || 'cfsm',
-      app_password: form.app_password.trim(),
-      custom_ct_name: form.custom_ct_name, custom_ct: form.custom_ct,
-      custom_cu_name: form.custom_cu_name, custom_cu: form.custom_cu,
-      custom_cm_name: form.custom_cm_name, custom_cm: form.custom_cm,
-      custom_bd_name: form.custom_bd_name, custom_bd: form.custom_bd,
-      node_1_name: form.node_1_name, node_1: form.node_1,
-      node_2_name: form.node_2_name, node_2: form.node_2,
-      node_3_name: form.node_3_name, node_3: form.node_3,
-      node_4_name: form.node_4_name, node_4: form.node_4
+    const settings = changedSettings(baseline.value, serializeSettings(), panel)
+    if ('theme_options' in settings) {
+      settings.appearance_options = { theme_options: JSON.parse(settings.theme_options.trim() || '{}') }
+      delete settings.theme_options
     }
-    if (changePassword.value && form.password) settingsPayload.password = form.password
-    if (form.jwt_secret.trim()) settingsPayload.jwt_secret = form.jwt_secret.trim()
-
-    const res = await adminPost({ action: 'save_settings', settings: settingsPayload }, props.apiIndex)
-    if (res.error) {
-      showAdminToast(res.error, 'error')
+    if (!Object.keys(settings).length) return
+    const res = await saveChangedSettings(settings, props.apiIndex)
+    if (disposed) return
+    if (res.error || !res.data || res.data.success === false || res.data.error) {
+      showAdminToast(res.message || res.data?.message || res.error || res.data?.error || t('loadError'), 'error')
       return
     }
     adminGlobalDdnsEnabled.value = Boolean(hasCfToken.value && form.cf_dns_enabled)
     showAdminToast(t('settingsSavedToast'), 'success')
     await loadSettings()
+  } catch (err) {
+    const message = errors[err.message]?.[currentLang.value === 'zh' ? 0 : 1]
+    showAdminToast(err instanceof SyntaxError ? 'Invalid theme_options JSON' : message || err.message, 'error')
   } finally {
     saving.value = false
   }
 }
-
-watch(() => props.apiIndex, () => {
-  loadSettings()
-  loadPasskeys()
-})
 
 onMounted(() => {
   loadSettings()
@@ -639,12 +658,13 @@ onMounted(() => {
 
 <template>
   <div class="flex min-h-[calc(100vh-56px)] supports-[height:100dvh]:min-h-[calc(100dvh-56px)] flex-col">
-    <div class="mx-auto w-full max-w-[880px] flex-1 space-y-5 px-4 py-6 pb-24 sm:px-6">
+    <div :inert="saving" class="mx-auto w-full max-w-[880px] flex-1 space-y-5 px-4 py-6 pb-24 sm:px-6">
       <div v-if="loading" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
         <Icon icon="tabler:loader-2" width="18" height="18" class="animate-spin text-emerald-500" />
         <span>{{ t('loading') }}</span>
       </div>
 
+      <div v-else-if="!baseline" class="py-16 text-center text-sm">{{ t('loadError') }}</div>
       <template v-else>
         <!-- ==================== 1. APPEARANCE & DISPLAY ==================== -->
         <template v-if="activeSettingsSection === 'display'">
@@ -1495,6 +1515,7 @@ onMounted(() => {
             <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsSecurity') }}</h1>
           </div>
 
+          <SecurityCenter :token-configured="Boolean(baseline.cf_waf_token)" :form="security" :api-index="apiIndex" :panel="panel" :dirty="dirty" :saving="saving" />
           <section
             data-setting-id="sec_credentials"
             class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
@@ -1608,8 +1629,8 @@ onMounted(() => {
     <div class="emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
       <div class="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3">
         <span class="flex items-center gap-2 text-xs text-muted-foreground">
-          <span class="size-2 rounded-full bg-emerald-500" />
-          <span>{{ t('settingsUnsavedHint') }}</span>
+          <span class="size-2 rounded-full" :class="dirty ? 'bg-amber-500' : 'bg-emerald-500'" />
+          <span>{{ dirty ? t('settingsUnsavedHint') : panel }}</span>
         </span>
         <div class="flex items-center gap-2.5">
           <button
@@ -1622,7 +1643,7 @@ onMounted(() => {
           </button>
           <button
             type="button"
-            :disabled="loading || saving"
+            :disabled="loading || saving || !dirty"
             class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
             @click="saveAllSettings"
           >

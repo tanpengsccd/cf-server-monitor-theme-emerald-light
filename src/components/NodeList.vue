@@ -89,6 +89,7 @@ const draggingId = ref('')
 const dragOverId = ref('')
 let copyResetTimer = null
 let resizeObserver = null
+let measureFrame
 let activeDragCleanup = null
 
 const selectedSet = computed(() => new Set(props.selectedIds || []))
@@ -226,7 +227,12 @@ const measureContainer = () => {
 onMounted(() => {
   measureContainer()
   if (typeof ResizeObserver !== 'undefined' && scrollContainerRef.value) {
-    resizeObserver = new ResizeObserver(() => measureContainer())
+    // Responsive column changes can resize this same element. Apply them
+    // outside the observer delivery cycle when crossing layout bands.
+    resizeObserver = new ResizeObserver(() => {
+      cancelAnimationFrame(measureFrame)
+      measureFrame = requestAnimationFrame(measureContainer)
+    })
     resizeObserver.observe(scrollContainerRef.value)
   } else if (typeof window !== 'undefined') {
     window.addEventListener('resize', measureContainer)
@@ -236,6 +242,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopColumnResize()
   if (copyResetTimer) clearTimeout(copyResetTimer)
+  cancelAnimationFrame(measureFrame)
   if (resizeObserver) resizeObserver.disconnect()
   else if (typeof window !== 'undefined') window.removeEventListener('resize', measureContainer)
 })

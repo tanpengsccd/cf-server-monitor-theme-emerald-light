@@ -236,17 +236,27 @@ const CATALOG = [
     keywords: 'iframe embed frame-ancestors csp 控制台 嵌入 白名单 访客 admin 模态'
   },
 
-  // Security & Login
+  ...[
+    ['sec_report', '探针独立隐藏上报入口', 'Private agent reporting', 'agent report host path ws 隐藏域 握手 迁移'],
+    ['sec_edge', 'Cloudflare Edge 防护中心', 'Cloudflare Edge protection', 'waf zone token dns route 限流 规则 建路 零 CT'],
+    ['sec_surge', '突发流量静态降级', 'Surge Shield', 'surge shield auto 静态 熔断 护盾 快照']
+  ].map(([id, titleZh, titleEn, keywords]) => ({
+    id, titleZh, titleEn, keywords, tab: 'settings', section: 'security',
+    groupZh: '安全与边缘护盾', groupEn: 'Security & Edge Shield',
+    pathZh: '安全与边缘护盾 → ' + titleZh, pathEn: 'Security & Edge Shield → ' + titleEn,
+    icon: 'tabler:shield-check', badgeType: 'action'
+  })),
+  // Security & Edge Shield
   {
     id: 'sec_credentials',
     tab: 'settings',
     section: 'security',
-    groupZh: '安全与登录',
-    groupEn: 'Security & Login',
+    groupZh: '安全与边缘护盾',
+    groupEn: 'Security & Edge Shield',
     titleZh: '管理员用户名 & 修改登录密码',
     titleEn: 'Admin Username & Change Password',
-    pathZh: '安全与登录 → 管理员登录凭据',
-    pathEn: 'Security & Login → Credentials',
+    pathZh: '安全与边缘护盾 → 管理员登录凭据',
+    pathEn: 'Security & Edge Shield → Credentials',
     icon: 'tabler:user-shield',
     badgeType: 'input',
     keywords: 'username password login admin 用户名 密码 登录 管理员'
@@ -255,12 +265,12 @@ const CATALOG = [
     id: 'sec_passkey',
     tab: 'settings',
     section: 'security',
-    groupZh: '安全与登录',
-    groupEn: 'Security & Login',
+    groupZh: '安全与边缘护盾',
+    groupEn: 'Security & Edge Shield',
     titleZh: 'Passkey 通行密钥管理（Touch ID / Face ID / 硬件密钥）',
     titleEn: 'Passkey Management (WebAuthn)',
-    pathZh: '安全与登录 → Passkey',
-    pathEn: 'Security & Login → Passkey',
+    pathZh: '安全与边缘护盾 → Passkey',
+    pathEn: 'Security & Edge Shield → Passkey',
     icon: 'tabler:fingerprint',
     badgeType: 'action',
     keywords: 'passkey webauthn touch id face id 通行密钥 生物识别 登录'
@@ -269,12 +279,12 @@ const CATALOG = [
     id: 'sec_advanced',
     tab: 'settings',
     section: 'security',
-    groupZh: '安全与登录',
-    groupEn: 'Security & Login',
+    groupZh: '安全与边缘护盾',
+    groupEn: 'Security & Edge Shield',
     titleZh: '自定义探针 UA / 第三方 App 口令 / 重置 JWT 密钥',
     titleEn: 'Custom Agent UA / App Password / Reset JWT Secret',
-    pathZh: '安全与登录 → 安全策略',
-    pathEn: 'Security & Login → Advanced Security',
+    pathZh: '安全与边缘护盾 → 安全策略',
+    pathEn: 'Security & Edge Shield → Advanced Security',
     icon: 'tabler:lock-cog',
     badgeType: 'input',
     keywords: 'ua user-agent app password jwt secret 探针 口令 密钥'

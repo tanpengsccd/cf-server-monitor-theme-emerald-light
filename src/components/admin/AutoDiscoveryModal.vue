@@ -17,6 +17,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   enabled: { type: Boolean, default: false },
   apiSecret: { type: String, default: '' },
+  settings: { type: Object, default: () => ({}) },
   siteUa: { type: String, default: 'cfsm' },
   apiIndex: { type: Number, default: 0 }
 })
@@ -48,6 +49,7 @@ const command = computed(() => {
   const ua = String(props.siteUa || '').trim()
   return buildAutoDiscoveryInstallCommand({
     host: getApiBaseByIndex(props.apiIndex),
+    settings: props.settings,
     targetOs: targetOs.value,
     installMode: installMode.value,
     ghProxy: ghProxy.value,
@@ -125,6 +127,7 @@ const copyCmd = async () => {
           </label>
 
           <p class="leading-relaxed text-muted-foreground">{{ t('multiPanelInstallHint') }}</p>
+          <p v-if="settings.agent_report_host || settings.agent_report_path" class="rounded-lg bg-amber-500/10 px-3 py-2 leading-5 text-amber-800 dark:text-amber-300">{{ t('privateCommand') }}</p>
           <pre class="overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ command }}</pre>
         </div>
 

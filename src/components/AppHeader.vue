@@ -71,6 +71,7 @@ const themeTitle = computed(() => {
 })
 
 const wsBadge = computed(() => {
+  if (props.wsStatus === 'shield') return { label: t('shieldStatic'), cls: 'bg-emerald-500' }
   if (props.wsStatus === 'connected') return { label: t('wsConnected'), cls: 'bg-emerald-500' }
   if (props.wsStatus === 'paused') return { label: t('wsPausedHidden'), cls: 'bg-slate-400' }
   if (props.wsStatus === 'reconnecting') return { label: t('wsReconnecting'), cls: 'bg-amber-500' }

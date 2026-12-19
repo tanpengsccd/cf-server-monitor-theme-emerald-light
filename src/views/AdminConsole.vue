@@ -158,6 +158,7 @@ const handleLoggedIn = async () => {
     <Suspense>
       <template #default>
         <AdminSettingsView
+          :key="selectedApiIndex"
           v-if="activeAdminTab === 'settings'"
           :api-index="selectedApiIndex"
           @go-servers="navigateAdmin('servers')"

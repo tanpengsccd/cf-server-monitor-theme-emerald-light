@@ -2,6 +2,8 @@
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ShieldBanner from '../components/ShieldBanner.vue'
+import { monitorSite, observeShield, shields } from '../utils/shieldMonitor.js'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import ServerDetailContent from '../components/ServerDetailContent.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
@@ -319,9 +321,27 @@ const connectDetailSocket = () => {
   if (destroyed || userDeclinedTimeout.value || !serverId.value) return
 
   // Strictly uses subscribe=<id> on standalone detail page (theme-ai-prompt.md Section 3 Rule 2)
-  socket = createLiveSocket(
-    serverId.value,
-    {
+  const id = serverId.value
+  const index = apiIndex.value
+  socket = monitorSite(index, {
+    read: () => fetchServerDetail(id, index).catch(err => err.shield?.active === true ? { shield: err.shield } : null),
+    onSnapshot(data) {
+      if (!data.id) return
+      server.value = data
+      observedAt.value = Date.now()
+      errorMsg.value = ''
+      loading.value = false
+      if (adminMode.value) hydrateAdminData()
+    },
+    onPause() {
+      clearTimeout(boundaryTimer)
+      clearTimeout(flushTimer)
+      flushTimer = null
+      pendingSample = null
+      appState.setWsStatus('shield')
+    },
+    connect: handlers => createLiveSocket(id, {
+      ...handlers,
       timeoutMinutes: appState.wsTimeoutMinutes.value || 0,
       onBatchSample: ({ serverId: incomingId, ts, metrics }) => {
         if (String(incomingId) !== serverId.value) return
@@ -343,18 +363,21 @@ const connectDetailSocket = () => {
         appState.setWsStatus('disconnected')
         showTimeoutModal.value = true
       }
-    },
-    apiIndex.value
-  )
+    }, index)
+  })
 }
 
+let loadRequest = 0
 const loadServer = async ({ initial = false } = {}) => {
-  if (!serverId.value) return
+  if (!serverId.value || document.hidden) return
+  const request = ++loadRequest
   if (initial) loading.value = true
   errorMsg.value = ''
   try {
     const data = await fetchServerDetail(serverId.value, apiIndex.value)
-    if (destroyed) return
+    if (destroyed || request !== loadRequest) return
+    closeSocket()
+    observeShield(apiIndex.value, data.shield)
     server.value = data
     observedAt.value = Date.now()
     loading.value = false
@@ -368,7 +391,13 @@ const loadServer = async ({ initial = false } = {}) => {
       await hydrateAdminData({ silent: true })
     }
   } catch (err) {
-    if (destroyed) return
+    if (destroyed || request !== loadRequest) return
+    if (err.shield?.active) observeShield(apiIndex.value, err.shield)
+    if (shields.has(apiIndex.value) && !err.needsTurnstile && (!err.status || err.status >= 500 || err.shield?.active)) {
+      loading.value = false
+      connectDetailSocket()
+      return
+    }
     if (err?.needsTurnstile) {
       loading.value = false
       return
@@ -394,6 +423,7 @@ const handleTimeoutClose = () => {
 // Page visibility stop-loss for standalone detail route
 useVisibilityLifecycle({
   onHide: () => {
+    loadRequest++
     closeSocket()
     appState.setWsStatus('paused')
   },
@@ -418,6 +448,12 @@ watch(adminMode, (isAdmin) => {
 })
 
 watch([serverId, apiIndex], () => {
+  loadRequest++
+  closeSocket()
+  server.value = null
+  adminSettings.value = {}
+  editSettings.value = {}
+  adminApiSecret.value = ''
   userDeclinedTimeout.value = false
   adminHydrateSeq++
   adminHydrated.value = false
@@ -449,6 +485,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="cf-detail mx-auto w-full max-w-[1360px] flex-1 space-y-4" :class="embedMode ? 'px-3.5 py-3' : 'px-4 py-4'">
+    <ShieldBanner :api-index="apiIndex" />
     <!-- Top Back + Title + Admin Actions bar (hidden in embed=1 mode; on <640px mobile, Back & Actions share row 1 and long node title gets full-width row 2) -->
     <div v-if="!embedMode" class="flex flex-wrap items-center justify-between gap-2">
       <button
@@ -582,6 +619,7 @@ onBeforeUnmount(() => {
       :open="Boolean(copyCmdServer)"
       :server="copyCmdServer"
       :api-secret="adminApiSecret"
+      :settings="adminSettings"
       :site-ua="adminSettings.ua || 'cfsm'"
       :api-index="apiIndex"
       @close="copyCmdServer = null"

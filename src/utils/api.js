@@ -1,3 +1,4 @@
+import { observeShield, shieldEpoch, shields } from './shieldMonitor.js'
 import { getApiBases, getInitialTitle, getWsBaseByIndex, hasMultipleApiBases } from './config.js'
 import {
   ALLOWED_HISTORY_HOURS,
@@ -25,7 +26,7 @@ import {
  * STRICT COMPLIANCE WITH theme-ai-prompt.md:
  * This module ONLY calls the 6 approved public endpoints:
  *   1. GET  /api/config        (fetched ONCE per page lifecycle, cached in memory)
- *   2. GET  /api/servers       (fetched ONCE on Dashboard entry, or once on visibility restore)
+ *   2. GET  /api/servers       (entry, visibility restore, Shield snapshots and handshake probes)
  *   3. GET  /api/server?id=    (standalone /#/server/:id detail page only)
  *   4. GET  /api/history/all   (shared dedup cache across LoadCharts + PingLossChart)
  *   5. WSS  /api/ws            (subscribe=all on Dashboard, subscribe=<id> on ServerDetail)
@@ -57,9 +58,11 @@ let pendingConfigPromise = null
 const HISTORY_CACHE_TTL_MS = 15_000
 const historyCache = new Map()
 const historyInFlight = new Map()
+let historyGeneration = 0
 
 export const resetConfigCache = () => {
   listConfig.clear()
+  clearHistoryCache()
   cachedSiteConfigs = null
   pendingConfigPromise = null
 }
@@ -129,6 +132,9 @@ export const loadSiteConfigsOnce = async () => {
   if (!pendingConfigPromise) {
     const pending = Promise.all(getApiBases().map(fetchConfig)).then(results => {
       if (pendingConfigPromise === pending) {
+        for (const { apiIndex, data } of results) {
+          if (data?.shield?.active || data?.authorization) observeShield(apiIndex, data.shield)
+        }
         cachedSiteConfigs = results
         pendingConfigPromise = null
       }
@@ -156,6 +162,7 @@ export const exchangeTurnstileToken = (apiIndex, token) => {
     .then(({ data }) => {
       if (cachedSiteConfigs?.[apiIndex] !== target) return false
       if (!data?.turnstile_verified && data?.verified !== true) return false
+      if (data.shield?.active) observeShield(apiIndex, data.shield)
       target.data = { ...target.data, ...data, verified: true }
       return true
     })
@@ -200,13 +207,13 @@ export const saveThemeOptions = async (themeOptions, apiIndex = 0) => {
 }
 
 /**
- * 2. GET /api/servers — loaded once on Dashboard entry (and once when restoring from hidden tab).
+ * 2. GET /api/servers — Shield refreshes are scoped to the affected site.
  */
-export const fetchServersAll = async () => {
-  const results = await http.getAll('/api/servers', {
-    includeAuth: true,
-    autoRedirect: true
-  })
+export const fetchServersAll = async (index) => {
+  const options = { includeAuth: true, autoRedirect: true }
+  const results = index === undefined
+    ? await http.getAll('/api/servers', options)
+    : [await http.getByIndex('/api/servers', index, options)]
 
   const multiSite = hasMultipleApiBases()
   const localTitle = getInitialTitle() || DEFAULT_SITE_TITLE
@@ -240,11 +247,15 @@ export const fetchServersAll = async () => {
       latency_window: { ...LATENCY_WINDOW }
     },
     errors: [],
+    shields: new Map(),
     serverIdsByApiIndex: new Map()
   }
 
   for (const res of results) {
-    if (res.error || !res.data) {
+    if (res.data?.shield?.active === true || res.shield?.active === true) {
+      merged.shields.set(res.apiIndex, res.data?.shield || res.shield)
+    }
+    if (res.error || res.data?.error || res.data?.success === false || !Array.isArray(res.data?.servers)) {
       merged.errors.push({
         apiIndex: res.apiIndex,
         baseUrl: res.baseUrl,
@@ -257,6 +268,7 @@ export const fetchServersAll = async () => {
     }
 
     const data = res.data
+    merged.shields.set(res.apiIndex, data.shield)
     listConfig.set(res.apiIndex, data.sysConfig || {})
     const ids = []
     const rawServers = Array.isArray(data.servers) ? data.servers : []
@@ -328,9 +340,10 @@ export const fetchServerDetail = async (id, apiIndex = 0) => {
     includeAuth: true,
     autoRedirect: true
   })
-  if (result.error || !result.data) {
+  if (result.error || result.data?.error || result.data?.success === false || String(result.data?.id) !== String(id)) {
     const err = new Error(result.error || 'Server not found')
     err.status = result.status
+    err.shield = result.data?.shield || result.shield
     err.needsTurnstile = Boolean(result.needsTurnstile)
     throw err
   }
@@ -351,13 +364,16 @@ export const fetchServerDetail = async (id, apiIndex = 0) => {
  */
 export const fetchHistoryAll = async (id, hours = DEFAULT_HISTORY_HOURS, apiIndex = 0, { force = false } = {}) => {
   const safeHours = normalizeAllowedHours(hours)
-  const cacheKey = `${apiIndex}:${id}:${safeHours}`
+  const generation = historyGeneration
+  const epoch = shieldEpoch(apiIndex)
+  const key = () => `${generation}:${apiIndex}:${shieldEpoch(apiIndex)}:${id}:${safeHours}`
+  const cacheKey = key()
   const now = Date.now()
 
   if (!force) {
     const cached = historyCache.get(cacheKey)
-    if (cached && (now - cached.at) < HISTORY_CACHE_TTL_MS) {
-      return cached.rows
+    if (cached && (cached.degraded || (now - cached.at) < HISTORY_CACHE_TTL_MS)) {
+      return cached
     }
     if (historyInFlight.has(cacheKey)) {
       return historyInFlight.get(cacheKey)
@@ -377,13 +393,19 @@ export const fetchHistoryAll = async (id, hours = DEFAULT_HISTORY_HOURS, apiInde
       err.needsTurnstile = Boolean(result.needsTurnstile)
       throw err
     }
-    const rows = Array.isArray(result.data) ? result.data : []
-    historyCache.set(cacheKey, { rows, at: Date.now() })
+    const body = result.data
+    const rows = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : []
+    const degraded = body?.shieldDegraded === true && rows.length === 0
+    const entry = { rows, degraded, at: Date.now() }
+    if (generation === historyGeneration && epoch === shieldEpoch(apiIndex)) {
+      if (body?.shield?.active === true && !shields.has(apiIndex)) observeShield(apiIndex, body.shield)
+      historyCache.set(key(), entry)
+    }
     if (historyCache.size > 30) {
       const oldestKey = historyCache.keys().next().value
       if (oldestKey !== undefined) historyCache.delete(oldestKey)
     }
-    return rows
+    return entry
   })().finally(() => {
     historyInFlight.delete(cacheKey)
   })
@@ -393,6 +415,7 @@ export const fetchHistoryAll = async (id, hours = DEFAULT_HISTORY_HOURS, apiInde
 }
 
 export const clearHistoryCache = () => {
+  historyGeneration++
   historyCache.clear()
 }
 
@@ -449,7 +472,7 @@ export const createLiveSocket = (subscribe, handlers = {}, apiIndex = 0, serverI
     }
   }
 
-  const scheduleReconnect = () => {
+  const scheduleReconnect = (verify = false) => {
     if (manualClose || timedOut || reconnectTimer) return
     if (reconnectAttempts >= TIME.MAX_RECONNECT_ATTEMPTS) {
       setStatus(false, 'max_retries')
@@ -459,8 +482,12 @@ export const createLiveSocket = (subscribe, handlers = {}, apiIndex = 0, serverI
     reconnectAttempts += 1
     reconnectDelay = Math.min(reconnectDelay * 2, TIME.RECONNECT_MAX_DELAY_MS)
     setStatus(false, 'reconnecting')
-    reconnectTimer = setTimeout(() => {
+    reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
+      if (verify && handlers.probe && !await handlers.probe()) {
+        scheduleReconnect(true)
+        return
+      }
       connect()
     }, delay)
   }
@@ -530,6 +557,10 @@ export const createLiveSocket = (subscribe, handlers = {}, apiIndex = 0, serverI
       } catch {
         return
       }
+      if (msg?.type === 'shield_mode' && msg.active === true) {
+        handlers.onShield?.(msg)
+        return
+      }
       if (!msg || msg.type !== 'batchUpdate' || !Array.isArray(msg.updates)) return
 
       for (const update of msg.updates) {
@@ -558,8 +589,18 @@ export const createLiveSocket = (subscribe, handlers = {}, apiIndex = 0, serverI
         lifetimeTimer = null
       }
       if (!manualClose && !timedOut) {
+        if (event.code === 4002) {
+          timedOut = true
+          setStatus(false, 'timeout')
+          onTimeout?.({ durationMs: maxConnectionDurationMs, apiIndex })
+          return
+        }
+        if (event.code === 4008 || event.code === 503) {
+          handlers.onShield?.({ active: true, mode: 'auto' })
+          return
+        }
         setStatus(false, event.reason || 'disconnected')
-        scheduleReconnect()
+        scheduleReconnect(event.code === 1006)
       }
     })
 
