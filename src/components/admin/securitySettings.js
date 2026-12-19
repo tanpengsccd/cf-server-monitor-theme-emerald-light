@@ -55,6 +55,28 @@ function hostname(input, report) {
   return host
 }
 
+export function isPanelHost(value) {
+  try {
+    return Boolean(hostname(value, false))
+  } catch {
+    return false
+  }
+}
+
+export function edgeLock(form, hasCfToken, dirty, route = false) {
+  const hasEffectiveWafToken = Boolean(form.cf_waf_token.trim() || (form.cf_waf_reuse_cf_token && hasCfToken))
+  const hasAgentReportHost = Boolean(form.agent_report_host.trim())
+  if (!hasEffectiveWafToken) return form.cf_waf_reuse_cf_token ? 'cloudflare_token' : 'cf_waf_token'
+  if (route && !hasAgentReportHost) return 'agent_report_host'
+  return dirty ? 'save' : ''
+}
+
+export function reportLock(key, form) {
+  if (['agent_report_host_only', 'agent_report_host_block_web'].includes(key) && !form.agent_report_host.trim()) return 'agent_report_host'
+  if (key === 'agent_allow_legacy_update' && !form.agent_report_path.trim()) return 'agent_report_path'
+  return ''
+}
+
 function normalize(key, raw, panel) {
   if (!Object.hasOwn(securityDefaults, key)) return raw
   const value = String(raw).trim()
@@ -92,14 +114,22 @@ export function changedSettings(before, after, panel) {
   for (const [key, raw] of Object.entries(after)) {
     if (raw === undefined || String(raw).trim() === tokenMask) continue
     if (JSON.stringify(before[key]) === JSON.stringify(raw)) continue
-    const value = normalize(key, raw, panel)
+    let value
+    try {
+      value = normalize(key, raw, panel)
+    } catch (error) {
+      error.field = key
+      throw error
+    }
     if (typeof value === 'string' && String(before[key]) === value) continue
     patch[key] = value
   }
   if ('agent_report_host' in patch || 'cf_waf_panel_hosts' in patch) {
     const host = patch.agent_report_host ?? before.agent_report_host
     const hosts = patch.cf_waf_panel_hosts ?? before.cf_waf_panel_hosts
-    if (host && hosts?.split(',').includes(host)) throw new Error('sameHost')
+    if (host && hosts?.split(',').includes(host)) {
+      throw Object.assign(new Error('sameHost'), { field: 'agent_report_host' in patch ? 'agent_report_host' : 'cf_waf_panel_hosts' })
+    }
   }
   return patch
 }

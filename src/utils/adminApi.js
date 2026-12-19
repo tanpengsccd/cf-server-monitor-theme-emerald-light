@@ -135,7 +135,7 @@ export const parseDdnsDomains = (raw) => {
   if (!text) return []
   const out = []
   const seen = new Set()
-  for (const part of text.split(/[,;\n\r\t ]+/)) {
+  for (const part of text.split(/[,;，；\s]+/)) {
     const clean = part.trim().toLowerCase().replace(/\.$/, '')
     if (clean && !seen.has(clean)) {
       seen.add(clean)

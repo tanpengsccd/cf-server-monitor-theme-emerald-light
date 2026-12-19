@@ -8,6 +8,8 @@
 }
 
 :root {
+  --inverse-bg: #172033;
+  --inverse-fg: #f8fafc;
   --background: oklch(0.99 0.002 247);
   --foreground: oklch(0.145 0.008 265);
   --card: oklch(1 0 0);

@@ -1,4 +1,5 @@
 export default {
+  confirmWord: 'Type {word} to confirm',
   resetShort: 'Reset D{day}',
   noSample: 'No sample',
   unreported: 'No report',

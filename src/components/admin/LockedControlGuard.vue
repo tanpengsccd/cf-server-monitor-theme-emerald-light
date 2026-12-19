@@ -1,57 +1,34 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { ref } from 'vue'
 import { showAdminToast } from '../../composables/useAdminSession.js'
+import FieldHelpTip from './FieldHelpTip.vue'
 
-const props = defineProps({
-  locked: { type: Boolean, default: false },
-  reason: { type: String, default: '' },
+defineProps({
+  locked: Boolean,
+  reason: { type: String, required: true },
   block: { type: Boolean, default: true },
-  tooltipPosition: { type: String, default: 'top' } // 'top' | 'bottom'
+  actionLabel: String,
+  action: Function
 })
-
-const hovered = ref(false)
-
-const handleMouseEnter = () => {
-  if (props.locked) hovered.value = true
-}
-
-const handleClickCapture = (event) => {
-  if (!props.locked) return
-  event.stopPropagation()
-  event.preventDefault()
-  hovered.value = true
-  if (props.reason) {
-    showAdminToast(props.reason, 'error', 3400)
-  }
-}
 </script>
 
 <template>
-  <div
-    class="relative"
-    :class="[
-      block ? 'block w-full' : 'inline-block',
-      locked ? 'cursor-not-allowed' : ''
-    ]"
-    @mouseenter="handleMouseEnter"
-    @mouseleave="hovered = false"
-    @click.capture="handleClickCapture"
-  >
-    <div :class="locked ? 'pointer-events-none select-none opacity-50' : ''">
-      <slot />
+  <div class="min-w-0 max-w-full" :class="block ? 'block w-full' : 'inline-block'">
+    <div class="relative">
+      <fieldset :disabled="locked" :inert="locked" class="min-w-0" :class="{ 'pointer-events-none select-none opacity-50': locked }">
+        <slot />
+      </fieldset>
+      <FieldHelpTip v-if="locked" block class="absolute inset-0" :text="reason">
+        <button type="button" class="flex size-full cursor-not-allowed items-start justify-end rounded-lg"
+          :aria-label="reason" @click.stop.prevent="showAdminToast(reason, 'error')">
+          <span class="rounded-md bg-card p-1 text-amber-800 shadow-sm dark:text-amber-300">
+            <Icon icon="tabler:lock" width="15" />
+          </span>
+        </button>
+      </FieldHelpTip>
     </div>
-
-    <Transition name="fade">
-      <div
-        v-if="locked && hovered && reason"
-        role="tooltip"
-        class="pointer-events-none absolute right-0 z-50 flex max-w-xs items-start gap-2 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-[11px] font-medium leading-relaxed text-slate-100 shadow-xl dark:border-slate-600/80 dark:bg-slate-800"
-        :class="tooltipPosition === 'bottom' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'"
-      >
-        <Icon icon="tabler:lock" width="13" height="13" class="mt-0.5 shrink-0 text-amber-400" />
-        <span>{{ reason }}</span>
-      </div>
-    </Transition>
+    <button v-if="locked && action && actionLabel" type="button"
+      class="mt-1 inline-flex min-h-8 items-center gap-1 rounded-md text-xs font-semibold text-emerald-800 hover:underline dark:text-emerald-300"
+      @click.stop="action()">{{ actionLabel }} ↗</button>
   </div>
 </template>

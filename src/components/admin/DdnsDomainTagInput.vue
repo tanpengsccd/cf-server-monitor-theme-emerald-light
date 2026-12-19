@@ -7,6 +7,8 @@ import { t } from '../../utils/i18n.js'
 const props = defineProps({
   modelValue: { type: String, default: '' },
   placeholder: { type: String, default: '' },
+  validate: { type: Function, default: isValidFqdn },
+  label: String,
   disabled: { type: Boolean, default: false }
 })
 
@@ -14,18 +16,20 @@ const emit = defineEmits(['update:modelValue', 'validation-error'])
 
 const inputRef = ref(null)
 const draft = ref('')
+const composing = ref(false)
 const invalidHint = ref('')
 
 const domains = computed(() => parseDdnsDomains(props.modelValue))
 
 const commitDraft = () => {
+  if (props.disabled || composing.value) return false
   const raw = draft.value.trim()
   if (!raw) {
     invalidHint.value = ''
     return true
   }
   const incoming = parseDdnsDomains(raw)
-  const invalid = incoming.filter(d => !isValidFqdn(d))
+  const invalid = incoming.filter(d => !props.validate(d))
   if (invalid.length > 0) {
     invalidHint.value = `${t('ddnsInvalidFqdn')}: ${invalid.join(', ')}`
     emit('validation-error', invalidHint.value)
@@ -48,8 +52,8 @@ const removeDomain = (target) => {
 }
 
 const handleKeydown = (e) => {
-  if (props.disabled) return
-  if (e.key === 'Enter' || e.key === ',' || e.key === ';' || e.key === ' ') {
+  if (props.disabled || e.isComposing || composing.value || e.keyCode === 229) return
+  if (e.key === 'Enter' || /^[,;，；\s]$/.test(e.key)) {
     if (draft.value.trim()) {
       e.preventDefault()
       commitDraft()
@@ -64,8 +68,9 @@ const handleKeydown = (e) => {
 }
 
 const handlePaste = (e) => {
+  if (props.disabled || composing.value) return
   const pasted = e.clipboardData?.getData('text') || ''
-  if (/[,;\n\r\t ]/.test(pasted)) {
+  if (pasted.trim()) {
     e.preventDefault()
     draft.value = draft.value ? `${draft.value},${pasted}` : pasted
     commitDraft()
@@ -88,13 +93,13 @@ defineExpose({
       <span
         v-for="fqdn in domains"
         :key="fqdn"
-        class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/70 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground"
+        class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-muted/70 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground"
       >
-        <span>{{ fqdn }}</span>
+        <span class="wrap-anywhere">{{ fqdn }}</span>
         <button
           v-if="!disabled"
           type="button"
-          class="inline-flex size-4 items-center justify-center rounded text-muted-foreground hover:bg-rose-500/15 hover:text-rose-500"
+          class="inline-flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-rose-500/15 hover:text-rose-500"
           :aria-label="`Remove ${fqdn}`"
           @click.stop="removeDomain(fqdn)"
         >
@@ -108,14 +113,18 @@ defineExpose({
         type="text"
         :disabled="disabled"
         :placeholder="domains.length === 0 ? (placeholder || t('ddnsMultiDomainPlaceholder')) : t('ddnsMultiDomainMorePlaceholder')"
-        class="min-w-[180px] flex-1 bg-transparent py-0.5 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground/75 focus:outline-none"
+        class="min-w-[min(10rem,100%)] flex-1 bg-transparent py-0.5 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground/75 focus:outline-none"
+        :aria-label="label"
+        :aria-invalid="Boolean(invalidHint)"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
         @keydown="handleKeydown"
         @blur="commitDraft"
         @paste="handlePaste"
       >
     </div>
 
-    <div v-if="invalidHint" class="flex items-center gap-1 text-[11px] font-medium text-rose-500">
+    <div v-if="invalidHint" role="alert" class="flex items-center gap-1 text-xs font-medium wrap-anywhere text-rose-700 dark:text-rose-300">
       <Icon icon="tabler:alert-circle" width="13" height="13" />
       <span>{{ invalidHint }}</span>
     </div>

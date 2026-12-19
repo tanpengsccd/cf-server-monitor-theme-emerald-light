@@ -1,4 +1,5 @@
 export default {
+  confirmWord: '输入 {word} 确认该操作',
   resetShort: '{day} 日重置',
   noSample: '暂无样本',
   unreported: '未上报',
