@@ -82,6 +82,23 @@ test('Gen-2 compliance: visitor modules stay strictly clean of admin APIs & no s
   }
 })
 
+test('访客模块不静态引入后台界面、词典或 API，仅在管理模式挂载导航', () => {
+  for (const file of walkFiles(srcDir)) {
+    if (isAdminModulePath(path.relative(rootDir, file)) || !/\.(js|vue)$/.test(file)) continue
+    const source = fs.readFileSync(file, 'utf8')
+    assert.doesNotMatch(source, /^\s*(?:import|export)\s+(?:[^'"();]*?\s+from\s+)?['"][^'"]*\/(?:admin\/|adminApi\.js|AdminConsole\.vue)/m, file)
+  }
+  for (const [file, name] of [
+    ['App.vue', 'AdminSidebar'],
+    ['App.vue', 'SettingsCommandPalette'],
+    ['components/AppHeader.vue', 'AdminBreadcrumb']
+  ]) {
+    const source = fs.readFileSync(path.join(srcDir, file), 'utf8')
+    assert.match(source, new RegExp('const ' + name + ' = defineAsyncComponent\\(\\(\\) => import\\('))
+    assert.match(source, new RegExp('<' + name + '\\s+v-if="showAdminChrome"'))
+  }
+})
+
 test('Gen-2 compliance: footer attribution, visibilitychange, dual entry build-static.js, and CI dist workflow', () => {
   const footer = fs.readFileSync(path.join(srcDir, 'components/AppFooter.vue'), 'utf8')
   assert.ok(footer.includes('https://github.com/huilang-me/CF-Server-Monitor/'))
