@@ -69,9 +69,9 @@ export const toggleLanguage = () => {
   setLanguage(currentLang.value === 'zh' ? 'en' : 'zh')
 }
 
-export const t = (key, params = null) => {
-  const dict = LOCALES[currentLang.value] || LOCALES.en
-  let text = dict[key] ?? LOCALES.en[key] ?? key
+export const createTranslator = locales => (key, params = null) => {
+  const dict = locales[currentLang.value] || locales.en
+  let text = dict[key] ?? locales.en[key] ?? key
   if (params && typeof params === 'object') {
     for (const [k, v] of Object.entries(params)) {
       text = text.replace(`{${k}}`, String(v))
@@ -79,5 +79,7 @@ export const t = (key, params = null) => {
   }
   return text
 }
+
+export const t = createTranslator(LOCALES)
 
 export const useTranslation = () => computed(() => LOCALES[currentLang.value] || LOCALES.en)

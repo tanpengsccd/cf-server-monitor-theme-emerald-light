@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { showAdminToast, useAdminSession } from '../../composables/useAdminSession.js'
 import {
   adminPost,
@@ -9,10 +9,17 @@ import {
   buildCloudflareTokenTemplateUrl,
   buildCloudflareTurnstileDashboardUrl
 } from '../../utils/adminApi.js'
+import CollapsibleSection from './CollapsibleSection.vue'
+import FieldHelpTip from './FieldHelpTip.vue'
+import AdminAccountView from './AdminAccountView.vue'
+import DangerConfirmModal from './DangerConfirmModal.vue'
+import EdgeProtection from './EdgeProtection.vue'
+import ResourceAlertRules from './ResourceAlertRules.vue'
+import { jumpToSetting, settingErrorTarget, useSettingFocus } from './settingFocus.js'
 import SecurityCenter from './SecurityCenter.vue'
-import { changedSettings, securityForm } from './securitySettings.js'
+import { changedSettings, securityForm, tokenMask } from './securitySettings.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
-import { currentLang, t } from '../../utils/i18n.js'
+import { currentLang, t } from './i18n.js'
 import LockedControlGuard from './LockedControlGuard.vue'
 import SegmentedControl from './SegmentedControl.vue'
 
@@ -22,7 +29,7 @@ const props = defineProps({
 
 const emit = defineEmits(['go-servers', 'settings-loaded'])
 
-const { activeSettingsSection, adminGlobalDdnsEnabled, highlightedSettingId } = useAdminSession()
+const { activeAdminTab, activeSettingsSection, adminGlobalDdnsEnabled, highlightedSettingId } = useAdminSession()
 
 const baseline = shallowRef(null)
 const security = reactive(securityForm({}))
@@ -31,6 +38,11 @@ let disposed = false
 onBeforeUnmount(() => { disposed = true })
 const loading = ref(true)
 const saving = ref(false)
+const confirmDialog = ref(null)
+const edge = ref(null)
+const hostDraft = ref('')
+const hours = Array.from({ length: 24 }, (_, i) => i)
+useSettingFocus(loading)
 const testingDdns = ref(false)
 const ddnsTestStatus = ref(null) // { ok, text }
 const settingUpTurnstile = ref(false)
@@ -42,20 +54,11 @@ const d1Loading = ref(false)
 const d1Usage = ref(null) // { today: {...}, yesterday: {...} }
 const changePassword = ref(false)
 const tgChannelEnabled = ref(false)
-const passkeys = ref([])
-const passkeyName = ref('')
-const passkeyBusy = ref(false)
-const passkeySupported = computed(() =>
-  typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined'
-)
 
 const secretVisible = reactive({
   cfToken: false,
   tgToken: false,
-  turnstileSecret: false,
-  jwtSecret: false,
-  appPassword: false,
-  password: false
+  turnstileSecret: false
 })
 
 const form = reactive({
@@ -81,6 +84,8 @@ const form = reactive({
   show_tf: true,
   show_three_net_details: true,
   wss_report_enabled: true,
+  wss_report_hours: [],
+  resource_alert_rules: [],
   frontend_ws_timeout_minutes: 0,
   long_history_points: 120,
   notification_timezone: 'Asia/Shanghai',
@@ -316,6 +321,9 @@ const loadSettings = async () => {
     form.show_tf = s.show_tf !== 'false' && s.show_tf !== false
     form.show_three_net_details = isTrue(s.show_three_net_details)
     form.wss_report_enabled = isTrue(s.wss_report_enabled)
+    form.wss_report_hours = Array.isArray(s.wss_report_hours) ? s.wss_report_hours : [...hours]
+    form.resource_alert_rules = Array.isArray(s.resource_alert_rules) ? s.resource_alert_rules : []
+    hostDraft.value = ''
     form.frontend_ws_timeout_minutes = Number(s.frontend_ws_timeout_minutes || 0)
     form.long_history_points = Number(s.long_history_points || 120)
     form.notification_timezone = s.notification_timezone || 'Asia/Shanghai'
@@ -345,7 +353,7 @@ const loadSettings = async () => {
     adminGlobalDdnsEnabled.value = form.cf_dns_enabled
 
     form.username = s.username || ''
-    form.password_configured = Boolean(s.password_configured)
+    form.password_configured = isTrue(s.password_configured)
     form.password = ''
     form.confirm_password = ''
     form.jwt_secret = ''
@@ -366,56 +374,6 @@ const loadSettings = async () => {
     emit('settings-loaded', { settings: s, apiSecret: res.data.api_secret || '' })
   } finally {
     loading.value = false
-  }
-}
-
-const loadPasskeys = async () => {
-  const res = await adminPost({ action: 'passkey_list' }, props.apiIndex)
-  if (!res.error && Array.isArray(res.data?.passkeys)) {
-    passkeys.value = res.data.passkeys
-  }
-}
-
-const registerPasskey = async () => {
-  if (passkeyBusy.value || !passkeySupported.value) return
-  passkeyBusy.value = true
-  try {
-    const { startRegistration } = await import('@simplewebauthn/browser')
-    const optRes = await adminPost({ action: 'passkey_register_options' }, props.apiIndex)
-    if (optRes.error || !optRes.data?.options) {
-      showAdminToast(optRes.error || 'Failed to prepare Passkey', 'error')
-      return
-    }
-    const credential = await startRegistration({ optionsJSON: optRes.data.options })
-    const verifyRes = await adminPost({
-      action: 'passkey_register_verify',
-      challenge_id: optRes.data.challenge_id,
-      name: passkeyName.value.trim() || 'Passkey',
-      credential
-    }, props.apiIndex)
-    if (verifyRes.error) {
-      showAdminToast(verifyRes.error, 'error')
-      return
-    }
-    passkeyName.value = ''
-    showAdminToast('Passkey ✓', 'success')
-    await loadPasskeys()
-  } catch (err) {
-    if (err?.name !== 'AbortError') showAdminToast(err?.message || 'Passkey failed', 'error')
-  } finally {
-    passkeyBusy.value = false
-  }
-}
-
-const deletePasskey = async (id) => {
-  if (passkeyBusy.value) return
-  passkeyBusy.value = true
-  try {
-    const res = await adminPost({ action: 'passkey_delete', id }, props.apiIndex)
-    if (res.error) showAdminToast(res.error, 'error')
-    else await loadPasskeys()
-  } finally {
-    passkeyBusy.value = false
   }
 }
 
@@ -569,6 +527,8 @@ const serializeSettings = () => {
     show_expire: form.show_expire ? 'true' : 'false',
     show_tf: form.show_tf ? 'true' : 'false',
     show_three_net_details: form.show_three_net_details ? 'true' : 'false',
+    wss_report_hours: [...form.wss_report_hours].sort((a, b) => a - b),
+    resource_alert_rules: JSON.parse(JSON.stringify(form.resource_alert_rules)),
     wss_report_enabled: form.wss_report_enabled ? 'true' : 'false',
     frontend_ws_timeout_minutes: String(Math.max(0, Number(form.frontend_ws_timeout_minutes) || 0)),
     long_history_points: String(Number(form.long_history_points) || 120),
@@ -614,7 +574,12 @@ const serializeSettings = () => {
   return settingsPayload
 }
 
-const dirty = computed(() => baseline.value && JSON.stringify(serializeSettings()) !== JSON.stringify(baseline.value))
+const dirty = computed(() => Boolean(baseline.value && (hostDraft.value.trim() || JSON.stringify(serializeSettings()) !== JSON.stringify(baseline.value))))
+const goCredential = () => jumpToSetting(hasCfToken.value ? 'cloudflare_account_id' : 'cloudflare_token')
+const accountError = (key, field) => {
+  showAdminToast(t(key), 'error')
+  jumpToSetting(field, '', 'account')
+}
 const errors = {
   invalidHost: ['请输入合法域名，面板列表仅支持逗号分隔的纯域名', 'Use valid hostnames and a comma-separated panel list'],
   sameHost: ['上报域不能与面板域相同', 'Report and panel hosts must differ'],
@@ -623,25 +588,63 @@ const errors = {
   invalidToken: ['令牌须为 1–256 个可见 ASCII 字符且不含空格', 'Use up to 256 visible ASCII characters without spaces']
 }
 const saveAllSettings = async () => {
-  if (saving.value || !dirty.value) return
-  if (changePassword.value && form.password && form.password !== form.confirm_password) {
-    showAdminToast('Passwords do not match', 'error')
-    return
+  if (saving.value || loading.value || !baseline.value) return
+  if (hostDraft.value.trim()) {
+    if (edge.value?.commitDraft()) await nextTick()
+    if (hostDraft.value.trim()) {
+      showAdminToast(t('invalidHostDraft'), 'error')
+      jumpToSetting('cf_waf_panel_hosts', 'cloudflare')
+      return
+    }
+  }
+  if (!dirty.value) return
+  if (!form.password_configured && !(changePassword.value && form.password)) return accountError('passwordNeeded', 'password')
+  if (changePassword.value && form.password !== form.confirm_password) return accountError('passwordMismatch', 'password')
+  if (!form.username.trim() && baseline.value.username) return accountError('helpUsername', 'username')
+  if (form.app_password !== baseline.value.app_password && form.app_password && !/^[!-~]{16,32}$/.test(form.app_password)) {
+    return accountError('helpAppPassword', 'app_password')
   }
   saving.value = true
   try {
     const settings = changedSettings(baseline.value, serializeSettings(), panel)
+    if (settings.resource_alert_rules?.some(rule => {
+      const connection = rule.metric.endsWith('Conn')
+      const limit = connection ? 10000000 : rule.metric.startsWith('net') ? 100000 : 100
+      return !(Number(rule.threshold) > 0 && Number(rule.threshold) <= limit) ||
+        (connection && !Number.isInteger(Number(rule.threshold))) ||
+        !Number.isInteger(Number(rule.intervalMinutes)) || rule.intervalMinutes < 5 || rule.intervalMinutes > 10
+    })) {
+      jumpToSetting('resource_alert_rules', 'notifications')
+      showAdminToast(t('invalidRule'), 'error')
+      return
+    }
     if ('theme_options' in settings) {
       settings.appearance_options = { theme_options: JSON.parse(settings.theme_options.trim() || '{}') }
+      if (!settings.appearance_options.theme_options || typeof settings.appearance_options.theme_options !== 'object' ||
+        Array.isArray(settings.appearance_options.theme_options)) throw new SyntaxError()
       delete settings.theme_options
     }
     if (!Object.keys(settings).length) {
       baseline.value = serializeSettings()
       return
     }
+    const risks = [
+      settings.is_public === 'false' && t('privateRisk'),
+      settings.jwt_secret && t('helpJWT'),
+      (settings.username || settings.password) && t('reviewLogin'),
+      settings.agent_ws_require_handshake_auth === 'true' && t('help_agent_ws_require_handshake_auth'),
+      settings.agent_report_host_only === 'true' && t('help_agent_report_host_only'),
+      settings.agent_allow_legacy_update === 'false' && t('help_agent_allow_legacy_update'),
+      (settings.turnstile_enabled === 'true' || settings.turnstile_login_enabled === 'true') && t('helpScope')
+    ].filter(Boolean)
+    if (risks.length && !await confirmDialog.value.confirm(t('settingsSaveAllBtn'), panel, risks.join('\n'))) return
     const res = await saveChangedSettings(settings, props.apiIndex)
     if (disposed) return
     if (res.error || !res.data || res.data.success === false || res.data.error) {
+      const field = res.data?.field || res.field
+      const target = settingErrorTarget(res)
+      if (field && Object.hasOwn(security, field)) jumpToSetting(field, field.startsWith('cf_') ? 'cloudflare' : 'security')
+      else if (target) jumpToSetting(...target)
       showAdminToast(res.message || res.data?.message || res.error || res.data?.error || t('loadError'), 'error')
       return
     }
@@ -649,6 +652,8 @@ const saveAllSettings = async () => {
     showAdminToast(t('settingsSavedToast'), 'success')
     await loadSettings()
   } catch (err) {
+    if (err instanceof SyntaxError) jumpToSetting('theme_options', 'display')
+    if (err.field) jumpToSetting(err.field, err.field.startsWith('cf_') ? 'cloudflare' : 'security')
     const message = errors[err.message]?.[currentLang.value === 'zh' ? 0 : 1]
     showAdminToast(err instanceof SyntaxError ? 'Invalid theme_options JSON' : message || err.message, 'error')
   } finally {
@@ -656,15 +661,12 @@ const saveAllSettings = async () => {
   }
 }
 
-onMounted(() => {
-  loadSettings()
-  loadPasskeys()
-})
+onMounted(loadSettings)
 </script>
 
 <template>
-  <div class="flex min-h-[calc(100vh-56px)] supports-[height:100dvh]:min-h-[calc(100dvh-56px)] flex-col">
-    <div :inert="saving" class="mx-auto w-full max-w-[880px] flex-1 space-y-5 px-4 py-6 pb-24 sm:px-6">
+  <div class="settings-page flex min-h-[calc(100vh-56px)] supports-[height:100dvh]:min-h-[calc(100dvh-56px)] flex-col">
+    <div :inert="saving" class="mx-auto w-full max-w-[880px] flex-1 space-y-4 px-3 py-5 pb-12 sm:px-6">
       <div v-if="loading" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
         <Icon icon="tabler:loader-2" width="18" height="18" class="animate-spin text-emerald-500" />
         <span>{{ t('loading') }}</span>
@@ -672,18 +674,13 @@ onMounted(() => {
 
       <div v-else-if="!baseline" class="py-16 text-center text-sm">{{ t('loadError') }}</div>
       <template v-else>
-        <!-- ==================== 1. APPEARANCE & DISPLAY ==================== -->
-        <template v-if="activeSettingsSection === 'display'">
+        <AdminAccountView v-if="activeAdminTab === 'account'" v-model:change-password="changePassword" :form="form" :api-index="apiIndex" />
+        <template v-else-if="activeSettingsSection === 'display'">
           <div>
             <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsDisplay') }}</h1>
             <p class="mt-1 text-xs text-muted-foreground">{{ t('settingsTimezoneTip') }}</p>
           </div>
-
-          <section
-            data-setting-id="display_basic"
-            class="rounded-xl border border-border bg-card p-6 space-y-5 text-xs"
-            :class="highlightRing('display_basic')"
-          >
+          <CollapsibleSection id="display_basic" default-open icon="tabler:palette" :title="t('displayBasic')" :subtitle="t('displayBasicSub')" :badge="form.display_mode">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsSiteTitle') }}</label>
@@ -745,10 +742,6 @@ onMounted(() => {
               :class="highlightRing('display_switches')"
             >
               <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5 hover:bg-muted/30">
-                <span class="font-medium text-foreground">{{ t('settingsPublicAccess') }}</span>
-                <input v-model="form.is_public" type="checkbox" class="size-4 accent-emerald-600">
-              </label>
-              <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5 hover:bg-muted/30">
                 <span class="font-medium text-foreground">{{ t('settingsAutoDiscovery') }}</span>
                 <input v-model="form.auto_discovery" type="checkbox" class="size-4 accent-emerald-600">
               </label>
@@ -769,23 +762,29 @@ onMounted(() => {
                 <input v-model="form.show_three_net_details" type="checkbox" class="size-4 accent-emerald-600">
               </label>
             </div>
-
-            <!-- Realtime WS Dependency Sub-section -->
-            <div
-              data-setting-id="display_wss"
-              class="space-y-3 border-t border-border/60 pt-4"
-              :class="highlightRing('display_wss')"
-            >
+          </CollapsibleSection>
+          <CollapsibleSection id="display_wss" icon="tabler:bolt" :title="t('displayAdvanced')" :subtitle="t('displayAdvancedSub')"
+            :tone="form.wss_report_enabled ? 'on' : 'neutral'" :badge="form.wss_report_enabled ? 'WSS · ' + form.wss_report_hours.length + '/24 h' : t('stateOff')">
               <label class="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 px-3 py-2.5 hover:bg-muted/30">
                 <span class="font-semibold text-foreground">{{ t('settingsWssEnabled') }}</span>
                 <input v-model="form.wss_report_enabled" type="checkbox" class="size-4 accent-emerald-600">
               </label>
 
+            <div>
+              {{ t('wssHours') }} <FieldHelpTip :text="t('helpHours')" />
+              <LockedControlGuard :locked="!form.wss_report_enabled" :reason="t('displayLockNeedWss')">
+                <div class="grid grid-cols-4 gap-2 sm:grid-cols-8 md:grid-cols-12">
+                  <label v-for="hour in hours" :key="hour" class="flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-border bg-background tabular-nums has-checked:bg-accent">
+                    <input type="checkbox" v-model="form.wss_report_hours" :value="hour">{{ String(hour).padStart(2,'0') }}
+                  </label>
+                </div>
+              </LockedControlGuard>
+            </div>
               <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <LockedControlGuard :locked="!form.wss_report_enabled" :reason="t('displayLockNeedWss')">
                   <div>
                     <label class="mb-1.5 flex items-center gap-1.5 font-medium text-foreground">
-                      <span>{{ t('settingsWsTimeout') }}</span>
+                      <span>{{ t('settingsWsTimeout') }} <FieldHelpTip :text="t('helpTimeout')" /></span>
                       <Icon v-if="!form.wss_report_enabled" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
                     </label>
                     <input
@@ -799,21 +798,16 @@ onMounted(() => {
                   </div>
                 </LockedControlGuard>
                 <div>
-                  <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsHistoryPoints') }}</label>
+                  <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsHistoryPoints') }} <FieldHelpTip :text="t('helpHistory')" /></label>
                   <SegmentedControl
                     v-model="form.long_history_points"
                     :options="[60, 120, 180, 240].map(n => ({ value: n, label: String(n) }))"
                   />
                 </div>
               </div>
-            </div>
-          </section>
-
-          <section
-            data-setting-id="display_assets"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('display_assets')"
-          >
+          </CollapsibleSection>
+          <CollapsibleSection id="display_assets" icon="tabler:photo" :title="t('displayAssets')" :subtitle="t('displayAssetsSub')"
+            :badge="form.custom_bg || form.custom_bg_mobile || form.favicon || form.custom_script || form.custom_head || form.csp_static || form.csp_api || form.csp_frame_ancestors || form.csp_admin_frame_ancestors || form.theme_options !== '{}' ? t('customized') : t('stateDefault')">
             <div class="space-y-3">
               <div v-for="item in [
                 { field: 'custom_bg', label: t('settingsBgDesktop'), type: 'bg' },
@@ -833,8 +827,8 @@ onMounted(() => {
             </div>
 
             <div class="grid grid-cols-1 gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspStatic') }}</label><input v-model="form.csp_static" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspApi') }}</label><input v-model="form.csp_api" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspStatic') }} <FieldHelpTip :text="t('helpCsp')" /></label><input v-model="form.csp_static" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
+              <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCspApi') }} <FieldHelpTip :text="t('helpCsp')" /></label><input v-model="form.csp_api" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
             </div>
             <div
               data-setting-id="csp_frame_ancestors"
@@ -842,74 +836,41 @@ onMounted(() => {
               :class="highlightRing('csp_frame_ancestors')"
             >
               <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspFrameAncestors') }}</label>
+                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspFrameAncestors') }} <FieldHelpTip :text="t('helpFrame')" /></label>
                 <input
                   v-model="form.csp_frame_ancestors"
                   type="text"
                   placeholder="https://panel.example.com"
                   class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"
                 >
-                <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ t('settingsCspFrameAncestorsHint') }}</p>
+                <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('settingsCspFrameAncestorsHint') }}</p>
               </div>
               <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspAdminFrameAncestors') }}</label>
+                <label class="mb-1 block font-medium text-foreground">{{ t('settingsCspAdminFrameAncestors') }} <FieldHelpTip :text="t('helpFrame')" /></label>
                 <input
                   v-model="form.csp_admin_frame_ancestors"
                   type="text"
                   placeholder="默认留空 = 严禁嵌入 /admin"
                   class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"
                 >
-                <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ t('settingsCspAdminFrameAncestorsHint') }}</p>
+                <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('settingsCspAdminFrameAncestorsHint') }}</p>
               </div>
             </div>
-            <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsThemeOptionsJson') }}</label><textarea v-model="form.theme_options" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+            <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsThemeOptionsJson') }}</label><textarea data-setting-id="theme_options" v-model="form.theme_options" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCustomHead') }}</label><textarea v-model="form.custom_head" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
               <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsCustomScript') }}</label><textarea v-model="form.custom_script" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
             </div>
-          </section>
+          </CollapsibleSection>
         </template>
 
-        <!-- ==================== 2. NOTIFICATIONS & ALERTS (Dependency Timeline + Locked States) ==================== -->
         <template v-else-if="activeSettingsSection === 'notifications'">
           <div>
             <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsNotifications') }}</h1>
             <p class="mt-1 text-xs text-muted-foreground">{{ t('notifPageSubtitle') }}</p>
           </div>
-
-          <div class="relative space-y-5 pl-0 sm:pl-6">
-            <!-- Vertical Dependency Connector Line -->
-            <div class="pointer-events-none absolute left-2 top-6 bottom-6 hidden w-px bg-border sm:block" />
-
-            <!-- STEP 1: Prerequisite Notification Channels -->
-            <section
-              data-setting-id="notif_channels"
-              class="relative rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-              :class="highlightRing('notif_channels')"
-            >
-              <span
-                class="pointer-events-none absolute -left-[21px] top-6 hidden size-3 rounded-full ring-4 ring-background sm:block"
-                :class="hasConfiguredNotificationChannel ? 'bg-emerald-500' : 'bg-amber-500'"
-              />
-
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3.5">
-                <div class="flex items-center gap-2">
-                  <span class="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
-                    {{ t('notifStep1Badge') }}
-                  </span>
-                  <h2 class="text-sm font-bold text-foreground">{{ t('notifStep1Title') }}</h2>
-                </div>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-                  :class="hasConfiguredNotificationChannel
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400'"
-                >
-                  <Icon :icon="hasConfiguredNotificationChannel ? 'tabler:circle-check' : 'tabler:alert-triangle'" width="13" height="13" />
-                  <span>{{ hasConfiguredNotificationChannel ? t('notifChannelReady') : t('notifChannelMissing') }}</span>
-                </span>
-              </div>
-
+          <CollapsibleSection id="notif_channels" default-open icon="tabler:bell" :title="t('notifStep1Title')" :subtitle="t('channelSub')"
+            :tone="hasConfiguredNotificationChannel ? 'on' : 'warning'" :badge="t(hasConfiguredNotificationChannel ? 'notifChannelReady' : 'notifChannelMissing')">
               <!-- Channel Card A: Telegram / SMTP -->
               <div
                 class="rounded-xl border p-4 transition-colors"
@@ -925,22 +886,24 @@ onMounted(() => {
                   </span>
                   <span class="hidden shrink-0 rounded bg-muted px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground sm:inline">Telegram / SMTP</span>
                 </label>
+                <LockedControlGuard :locked="!tgChannelEnabled" :reason="t('needTelegram')">
 
-                <div v-if="tgChannelEnabled" class="mt-3.5 grid grid-cols-1 gap-3 border-t border-border/60 pt-3.5 sm:grid-cols-2">
+                <div class="mt-3.5 grid grid-cols-1 gap-3 border-t border-border/60 pt-3.5 sm:grid-cols-2">
                   <div>
-                    <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgBotToken') }}</label>
+                    <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgBotToken') }} <FieldHelpTip :text="t('helpTg')" /></label>
                     <div class="relative">
-                      <input v-model.trim="form.tg_bot_token" :type="secretVisible.tgToken ? 'text' : 'password'" autocomplete="off" placeholder="123456:ABC-DEF... / smtp://..." class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                      <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.tgToken = !secretVisible.tgToken">
+                      <input v-model.trim="form.tg_bot_token" :type="secretVisible.tgToken ? 'text' : 'password'" autocomplete="off" placeholder="demo_token_placeholder" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-12 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                      <button type="button" :aria-label="t('showSecret')" class="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.tgToken = !secretVisible.tgToken">
                         <Icon :icon="secretVisible.tgToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                       </button>
                     </div>
                   </div>
                   <div>
                     <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsTgChatId') }}</label>
-                    <input v-model.trim="form.tg_chat_id" type="text" placeholder="1759018630" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                    <input v-model.trim="form.tg_chat_id" type="text" placeholder="Chat ID" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
                   </div>
                 </div>
+                </LockedControlGuard>
               </div>
 
               <!-- Channel Card B: Custom Webhook -->
@@ -950,7 +913,7 @@ onMounted(() => {
               >
                 <label class="flex cursor-pointer items-start justify-between gap-3">
                   <span class="flex items-start gap-2.5">
-                    <input v-model="form.notification_webhook_enabled" type="checkbox" class="mt-0.5 size-4 rounded accent-emerald-600">
+                    <input data-setting-id="webhook_enabled" v-model="form.notification_webhook_enabled" type="checkbox" class="mt-0.5 size-4 rounded accent-emerald-600">
                     <span>
                       <span class="block text-[13px] font-semibold text-foreground">{{ t('notifChannelWebhookTitle') }}</span>
                       <span class="mt-0.5 block text-muted-foreground">{{ t('notifChannelWebhookDesc') }}</span>
@@ -959,11 +922,20 @@ onMounted(() => {
                   <span class="hidden shrink-0 rounded bg-muted px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground sm:inline">HTTP Webhook</span>
                 </label>
 
-                <div v-if="form.notification_webhook_enabled" class="mt-3.5 space-y-3 border-t border-border/60 pt-3.5">
+                <LockedControlGuard :locked="!form.notification_webhook_enabled" :reason="t('needWebhook')">
+                <div class="mt-3.5 space-y-3 border-t border-border/60 pt-3.5">
                   <div>
                     <label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookUrl') }}</label>
-                    <input v-model.trim="form.notification_webhook_url" type="url" placeholder="https://..." class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                    <input data-setting-id="notification_webhook_url" v-model.trim="form.notification_webhook_url" type="url" placeholder="https://..." class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
                   </div>
+                </div>
+                </LockedControlGuard>
+              </div>
+          </CollapsibleSection>
+          <CollapsibleSection id="webhook_template" icon="tabler:code" :title="t('webhookTemplate')" :subtitle="t('helpWebhook')"
+            :badge="form.notification_webhook_enabled ? form.notification_webhook_method + ' · ' + form.notification_webhook_format : t('stateOff')">
+            <LockedControlGuard :locked="!form.notification_webhook_enabled" :reason="t('needWebhook')" :action-label="t('goChannels')" :action="() => jumpToSetting('webhook_enabled')">
+              <div class="space-y-4">
                   <div class="flex flex-wrap items-center gap-5">
                     <div class="flex items-center gap-2">
                       <span class="font-medium text-foreground">{{ t('settingsWebhookMethod') }}</span>
@@ -982,48 +954,17 @@ onMounted(() => {
                       />
                     </div>
                   </div>
-                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookHeaders') }}</label><textarea v-model="form.notification_webhook_headers" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
-                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookBody') }}</label><textarea v-model="form.notification_webhook_body" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
-                </div>
+                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookHeaders') }} <FieldHelpTip :text="t('helpWebhook')" /></label><textarea v-model="form.notification_webhook_headers" rows="2" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
+                  <div><label class="mb-1 block font-medium text-foreground">{{ t('settingsWebhookBody') }} <FieldHelpTip :text="t('helpWebhook')" /></label><textarea v-model="form.notification_webhook_body" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" /></div>
               </div>
-            </section>
-
-            <!-- STEP 2: Dependent Alert Events & Delivery Policy (Locked until Step 1 ready!) -->
-            <section
-              class="relative rounded-xl border bg-card p-6 space-y-5 text-xs transition-colors"
-              :class="hasConfiguredNotificationChannel ? 'border-border' : 'border-dashed border-border/90'"
-            >
-              <span
-                class="pointer-events-none absolute -left-[21px] top-6 hidden size-3 rounded-full ring-4 ring-background sm:block"
-                :class="hasConfiguredNotificationChannel ? 'bg-emerald-500' : 'bg-muted-foreground/40'"
-              />
-
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3.5">
-                <div class="flex items-center gap-2">
-                  <Icon
-                    :icon="hasConfiguredNotificationChannel ? 'tabler:bell-ringing' : 'tabler:lock'"
-                    width="16"
-                    height="16"
-                    :class="hasConfiguredNotificationChannel ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'"
-                  />
-                  <span class="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                    {{ t('notifStep2Badge') }}
-                  </span>
-                  <h2 class="text-sm font-bold text-foreground">{{ t('notifStep2Title') }}</h2>
-                </div>
-                <span
-                  v-if="!hasConfiguredNotificationChannel"
-                  class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                >
-                  <Icon icon="tabler:lock" width="12" height="12" />
-                  <span>{{ t('notifSectionLockedPill') }}</span>
-                </span>
-              </div>
-
+            </LockedControlGuard>
+          </CollapsibleSection>
+          <CollapsibleSection id="alert_policy" icon="tabler:bell-ringing" :title="t('notifStep2Title')" :subtitle="t('alertSub')"
+            :badge="hasConfiguredNotificationChannel ? form.traffic_alert_threshold + '%' : t('notifChannelMissing')" :tone="hasConfiguredNotificationChannel ? 'neutral' : 'warning'">
               <LockedControlGuard
                 :locked="!hasConfiguredNotificationChannel"
                 :reason="t('notifLockNeedChannel')"
-                tooltip-position="top"
+                :action-label="t('goChannels')" :action="() => jumpToSetting('notif_channels')"
               >
                 <div class="space-y-5">
                   <!-- Numeric Alert Thresholds -->
@@ -1048,7 +989,7 @@ onMounted(() => {
                     </div>
                     <div>
                       <label class="mb-1.5 flex items-center justify-between font-medium text-foreground">
-                        <span>{{ t('settingsTrafficThreshold') }}</span>
+                        <span>{{ t('settingsTrafficThreshold') }} <FieldHelpTip :text="t('helpTraffic')" /></span>
                         <Icon v-if="!hasConfiguredNotificationChannel" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
                       </label>
                       <input v-model.number="form.traffic_alert_threshold" type="number" min="0" max="100" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
@@ -1063,7 +1004,7 @@ onMounted(() => {
                     <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-2 border-border pl-3.5">
                       <div>
                         <label class="flex items-center gap-1.5 font-medium text-foreground">
-                          <span>{{ t('settingsExpireTime') }}</span>
+                          <span>{{ t('settingsExpireTime') }} <FieldHelpTip :text="t('helpExpiry')" /></span>
                           <Icon v-if="!expireReminderEnabled || !hasConfiguredNotificationChannel" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
                         </label>
                       </div>
@@ -1076,31 +1017,6 @@ onMounted(() => {
                       >
                     </div>
                   </LockedControlGuard>
-
-                  <!-- Moved from Cloudflare Page: DNS Update Change Notification -->
-                  <div
-                    data-setting-id="cf_dns_notify"
-                    class="flex items-center justify-between gap-4 rounded-xl border border-border/80 bg-muted/20 px-4 py-3"
-                    :class="highlightRing('cf_dns_notify')"
-                  >
-                    <div>
-                      <div class="flex items-center gap-1.5 font-semibold text-foreground">
-                        <span>{{ t('cfDdnsNotifyGlobal') }}</span>
-                        <Icon v-if="!hasConfiguredNotificationChannel" icon="tabler:lock" width="13" height="13" class="text-muted-foreground" />
-                      </div>
-                      <p class="mt-0.5 text-muted-foreground">{{ t('cfDdnsNotifyGlobalSub') }}</p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      :aria-checked="form.cf_dns_notify"
-                      class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
-                      :class="form.cf_dns_notify ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'"
-                      @click="form.cf_dns_notify = !form.cf_dns_notify"
-                    >
-                      <span class="inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform" :class="form.cf_dns_notify ? 'translate-x-4.5' : 'translate-x-1'" />
-                    </button>
-                  </div>
 
                   <!-- Notification Language (Segmented Pills, NO dropdown!) & Template -->
                   <div
@@ -1122,7 +1038,7 @@ onMounted(() => {
                     </div>
 
                     <div>
-                      <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsNotifyTemplate') }}</label>
+                      <label class="mb-1.5 block font-medium text-foreground">{{ t('settingsNotifyTemplate') }} <FieldHelpTip :text="t('helpTemplate')" /></label>
                       <textarea v-model="form.notification_template" rows="3" class="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-foreground" />
                     </div>
 
@@ -1140,86 +1056,15 @@ onMounted(() => {
                   </div>
                 </div>
               </LockedControlGuard>
-            </section>
-          </div>
+          </CollapsibleSection>
+          <ResourceAlertRules v-model="form.resource_alert_rules" :ready="hasConfiguredNotificationChannel" />
         </template>
 
-        <!-- ==================== 3. CLOUDFLARE & GLOBAL DDNS (V2 Simplified + Top Master Switch + Fixed Quota) ==================== -->
         <template v-else-if="activeSettingsSection === 'cloudflare'">
-          <div>
-            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('cfSectionTitle') }}</h1>
-            <p class="mt-1 text-xs text-muted-foreground">{{ t('cfSectionSubtitle') }}</p>
-          </div>
-
-          <!-- TOP HERO CARD: Master Global DNS Auto-Update Toggle (Locked if Token missing!) -->
-          <section
-            data-setting-id="cf_dns_enabled"
-            class="overflow-hidden rounded-xl border border-border bg-card text-xs"
-            :class="highlightRing('cf_dns_enabled')"
-          >
-            <LockedControlGuard :locked="!hasCfToken" :reason="t('cfLockNeedToken')">
-              <div class="flex items-center justify-between gap-4 p-5">
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-bold text-foreground">{{ t('cfDdnsEnableGlobal') }}</span>
-                    <span
-                      class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                      :class="(hasCfToken && form.cf_dns_enabled)
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-muted text-muted-foreground'"
-                    >
-                      <span class="size-1.5 rounded-full" :class="(hasCfToken && form.cf_dns_enabled) ? 'bg-emerald-500' : 'bg-slate-400'" />
-                      <span>{{ (hasCfToken && form.cf_dns_enabled) ? t('cfMasterRunning') : t('cfMasterStopped') }}</span>
-                    </span>
-                    <Icon v-if="!hasCfToken" icon="tabler:lock" width="13" height="13" class="text-muted-foreground" />
-                  </div>
-                  <p class="mt-1 text-muted-foreground">{{ t('cfDdnsEnableGlobalSub') }}</p>
-                </div>
-
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="hasCfToken && form.cf_dns_enabled"
-                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
-                  :class="(hasCfToken && form.cf_dns_enabled) ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'"
-                  @click="form.cf_dns_enabled = !form.cf_dns_enabled"
-                >
-                  <span
-                    class="inline-block size-4 rounded-full bg-white shadow-xs transition-transform"
-                    :class="(hasCfToken && form.cf_dns_enabled) ? 'translate-x-5.5' : 'translate-x-1'"
-                  />
-                </button>
-              </div>
-            </LockedControlGuard>
-
-            <!-- Inline Callout Strip Linking to Servers -->
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/20 bg-accent/70 px-5 py-2.5 text-accent-foreground">
-              <span class="flex items-center gap-2 font-medium">
-                <Icon icon="tabler:info-circle" width="15" height="15" class="shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>{{ t('cfDdnsPerNodeCallout') }}</span>
-              </span>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
-                @click="emit('go-servers')"
-              >
-                <span>{{ t('cfDdnsGoServersBtn') }}</span>
-                <Icon icon="tabler:arrow-right" width="14" height="14" />
-              </button>
-            </div>
-          </section>
-
-          <!-- SECTION 01: Unified Cloudflare API Credentials + 1-Click CFSM Template Button -->
-          <section
-            data-setting-id="cf_token_template"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('cf_token_template')"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3.5">
-              <div class="flex items-center gap-2">
-                <span class="rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-muted-foreground">01</span>
-                <h2 class="text-sm font-bold text-foreground">{{ t('cfUnifiedCredTitle') }}</h2>
-              </div>
+          <h1 class="text-xl font-bold tracking-tight">{{ t('navSettingsCloudflare') }}</h1>
+          <CollapsibleSection id="cf_token_template" default-open icon="tabler:key" :title="t('cfUnifiedCredTitle')" :subtitle="t('cfStepOne')"
+            :badge="t(hasCfToken ? 'apiReady' : 'apiMissing')" :tone="hasCfToken ? 'on' : 'warning'">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <a
                 :href="cfTokenTemplateUrl"
                 target="_blank"
@@ -1230,58 +1075,52 @@ onMounted(() => {
                 <Icon icon="tabler:arrow-up-right" width="14" height="14" />
               </a>
             </div>
-
-            <!-- Permission Tags Preview -->
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span class="rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono font-medium text-foreground">CFSM</span>
-              <span>·</span>
-              <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Zone:Read</span>
-              <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">DNS:Edit</span>
-              <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Account Analytics:Read</span>
-              <span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono">Turnstile:Edit</span>
+            <div>
+              <label class="mb-1.5 block font-medium text-foreground">Cloudflare Account ID <FieldHelpTip :text="t('helpAccount')" /></label>
+              <input data-setting-id="cloudflare_account_id" v-model.trim="form.cloudflare_account_id" type="text" autocomplete="off" placeholder="32-char Account ID" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
 
             <div>
-              <label class="mb-1.5 block font-medium text-foreground">Cloudflare Account ID</label>
-              <input v-model.trim="form.cloudflare_account_id" type="text" autocomplete="off" placeholder="32-char Account ID" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-            </div>
-
-            <div>
-              <label class="mb-1.5 block font-medium text-foreground">Cloudflare API Token</label>
+              <label class="mb-1.5 block font-medium text-foreground">Cloudflare API Token <FieldHelpTip :text="t('helpToken')" /></label>
               <div class="relative">
-                <input v-model.trim="form.cloudflare_token" :type="secretVisible.cfToken ? 'text' : 'password'" autocomplete="off" placeholder="cfat_... / Bearer API Token" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.cfToken = !secretVisible.cfToken">
+                <input data-setting-id="cloudflare_token" v-model.trim="form.cloudflare_token" :type="secretVisible.cfToken ? 'text' : 'password'" autocomplete="off" placeholder="demo_token_placeholder" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-12 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                <button type="button" :aria-label="t('showSecret')" class="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.cfToken = !secretVisible.cfToken">
                   <Icon :icon="secretVisible.cfToken ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                 </button>
               </div>
             </div>
 
+            <div class="flex items-center">
+              <label class="inline-flex items-center gap-2">
+                <input type="checkbox" v-model="security.cf_waf_reuse_cf_token">{{ t('reuseWaf') }}
+              </label>
+              <FieldHelpTip :text="t('helpReuse')" />
+            </div>
+            <div>
+              <label for="edge-token">{{ t('wafToken') }}</label><FieldHelpTip :text="t('helpWafToken')" />
+              <div class="flex items-center gap-2">
+                <input id="edge-token" data-setting-id="cf_waf_token" class="setting-input" :value="security.cf_waf_token === tokenMask ? '' : security.cf_waf_token"
+                  type="password" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" maxlength="256"
+                  :placeholder="security.cf_waf_token === tokenMask ? t('replaceToken') : t('wafToken')"
+                  @input="security.cf_waf_token = $event.target.value.trim() || (baseline.cf_waf_token ? tokenMask : '')">
+                <button v-if="security.cf_waf_token === tokenMask" type="button" class="action shrink-0" @click="security.cf_waf_token = ''">{{ t('clearWaf') }}</button>
+              </div>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
             <div data-setting-id="cf_dns_zone_id" :class="highlightRing('cf_dns_zone_id')">
-              <label class="mb-1.5 block font-medium text-foreground">{{ t('cfDdnsZoneIdLabel') }}</label>
+              <label class="mb-1.5 block font-medium text-foreground">{{ t('cfDdnsZoneIdLabel') }} <FieldHelpTip :text="t('helpZone')" /></label>
               <input v-model.trim="form.cf_dns_zone_id" type="text" autocomplete="off" :placeholder="t('ddnsZoneOverridePlaceholder')" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
             </div>
-          </section>
-
-          <!-- SECTION 02: Connectivity Test & Fixed Today/Yesterday Free-Tier Quota Dashboard -->
-          <section
-            data-setting-id="cf_quota_test"
-            class="rounded-xl border border-border bg-card p-6 space-y-5 text-xs"
-            :class="highlightRing('cf_quota_test')"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-muted-foreground">02</span>
-                <h2 class="text-sm font-bold text-foreground">{{ t('cfVerifyQuotaTitle') }}</h2>
-                <span class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10.5px] text-muted-foreground">
-                  <Icon icon="tabler:link" width="11" height="11" />
-                  <span>{{ t('cfLinkedCredBadge') }}</span>
-                </span>
+              <div>
+                <label class="mb-1.5 block" for="edge-zone">WAF Zone ID <FieldHelpTip :text="t('helpZone')" /></label>
+                <input id="edge-zone" data-setting-id="cf_waf_zone_id" class="setting-input" v-model.trim="security.cf_waf_zone_id" autocomplete="off" maxlength="64" :placeholder="t('zoneFallback')">
               </div>
-
-              <div class="flex flex-wrap items-center gap-2">
+            </div>
+            <div data-setting-id="cf_quota_test" class="space-y-4 border-t border-border pt-4">
+              <div class="flex flex-wrap items-start gap-2">
                 <span
                   v-if="ddnsTestStatus"
-                  class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium"
+                  class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium"
                   :class="ddnsTestStatus.ok
                     ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                     : 'bg-rose-500/12 text-rose-600 dark:text-rose-400'"
@@ -1289,7 +1128,7 @@ onMounted(() => {
                   {{ ddnsTestStatus.text }}
                 </span>
 
-                <LockedControlGuard :locked="!hasCfToken" :reason="t('cfLockNeedToken')" :block="false">
+                <LockedControlGuard :locked="!hasCfToken" :reason="t('cfLockNeedToken')" :action-label="t('goToken')" :action="goCredential" :block="false">
                   <button
                     type="button"
                     :disabled="testingDdns || !hasCfToken"
@@ -1301,7 +1140,7 @@ onMounted(() => {
                   </button>
                 </LockedControlGuard>
 
-                <LockedControlGuard :locked="!canQueryQuota" :reason="t('cfLockNeedAccountAndToken')" :block="false">
+                <LockedControlGuard :locked="!canQueryQuota" :action-label="hasCfToken ? t('goAccount') : ''" :action="goCredential" :reason="t('cfLockNeedAccountAndToken')" :block="false">
                   <button
                     type="button"
                     :disabled="d1Loading || !canQueryQuota"
@@ -1313,8 +1152,6 @@ onMounted(() => {
                   </button>
                 </LockedControlGuard>
               </div>
-            </div>
-
             <!-- Fixed 2-Column Today vs Yesterday 5-Bar Quota Comparison -->
             <div v-if="d1Usage" class="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div
@@ -1327,7 +1164,7 @@ onMounted(() => {
               >
                 <div class="flex items-center justify-between border-b border-border/60 pb-2">
                   <span class="font-bold text-foreground">{{ panel.title }}</span>
-                  <span class="text-[11px] text-muted-foreground">{{ panel.badge }}</span>
+                  <span class="text-xs text-muted-foreground">{{ panel.badge }}</span>
                 </div>
 
                 <div v-for="row in panel.rows" :key="row.key" class="space-y-1.5 tabular-nums">
@@ -1345,7 +1182,7 @@ onMounted(() => {
                   </div>
                   <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      class="h-full rounded-full transition-all duration-300"
+                      class="h-full rounded-full motion-safe:transition-[width] duration-200"
                       :class="quotaBarTone(row.pct)"
                       :style="{ width: `${Math.min(100, Math.max(row.pct > 0 ? 1.5 : 0, row.pct))}%` }"
                     />
@@ -1354,27 +1191,24 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-else class="rounded-xl border border-dashed border-border/80 bg-muted/20 py-7 text-center text-muted-foreground">
-              {{ t('cfQuotaEmptyHint') }}
             </div>
-          </section>
-
-          <!-- SECTION 03: Cloudflare Turnstile Bot Protection + 1-Click Auto Setup -->
-          <section
-            data-setting-id="sec_turnstile"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('sec_turnstile')"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-muted-foreground">03</span>
-                <h2 class="text-sm font-bold text-foreground">{{ t('secTurnstileSectionTitle') }}</h2>
-                <span class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10.5px] text-muted-foreground">
-                  <Icon icon="tabler:link" width="11" height="11" />
-                  <span>{{ t('cfLinkedCredBadge') }}</span>
-                </span>
+          </CollapsibleSection>
+          <p class="text-xs font-semibold tracking-wide text-muted-foreground">{{ t('cfStepTwo') }}</p>
+          <CollapsibleSection id="cf_dns_enabled" icon="tabler:world" :title="t('cfDdnsGlobalTitle')" :subtitle="t('ddnsSub')"
+            :badge="t(!hasCfToken ? 'apiMissing' : form.cf_dns_enabled ? 'stateOn' : 'stateOff')"
+            :tone="!hasCfToken ? 'warning' : form.cf_dns_enabled ? 'on' : 'neutral'">
+            <LockedControlGuard :locked="!hasCfToken" :reason="t('cfLockNeedToken')" :action-label="t('goToken')" :action="goCredential">
+              <div v-for="[field, label, help] in [['cf_dns_enabled', 'cfDdnsEnableGlobal', 'helpDdns'], ['cf_dns_notify','cfDdnsNotifyGlobal','helpDdnsNotify']]"
+                :key="field" :data-setting-id="field === 'cf_dns_notify' ? field : undefined" class="flex items-center gap-1 py-1">
+                <label class="flex items-center gap-2"><input v-model="form[field]" type="checkbox">{{ t(label) }}</label>
+                <FieldHelpTip :text="t(help)" />
               </div>
-
+            </LockedControlGuard>
+            <button type="button" class="action" @click="emit('go-servers')">{{ t('cfDdnsGoServersBtn') }} ↗</button>
+          </CollapsibleSection>
+          <CollapsibleSection id="sec_turnstile" icon="tabler:shield-check" :title="t('secTurnstileSectionTitle')" :subtitle="t('turnstileSub')"
+            :badge="t(!hasTurnstileKeys ? 'keysMissing' : turnstileScope === 'global' ? 'cfTurnstileScopeGlobal' : turnstileScope === 'login' ? 'cfTurnstileScopeLogin' : 'stateOff')"
+            :tone="!hasTurnstileKeys ? 'warning' : turnstileScope !== 'off' ? 'on' : 'neutral'">
               <div class="flex flex-wrap items-center gap-2">
                 <a
                   :href="cfTurnstileDashboardUrl"
@@ -1386,7 +1220,7 @@ onMounted(() => {
                   <Icon icon="tabler:external-link" width="13" height="13" class="opacity-75" />
                 </a>
 
-                <LockedControlGuard :locked="!canQueryQuota" :reason="t('cfTurnstileLockNeedAccountAndToken')" :block="false">
+                <LockedControlGuard :locked="!canQueryQuota" :action-label="t(hasCfToken ? 'goAccount' : 'goToken')" :action="goCredential" :reason="t('cfTurnstileLockNeedAccountAndToken')" :block="false">
                   <button
                     type="button"
                     :disabled="settingUpTurnstile || !canQueryQuota"
@@ -1398,10 +1232,6 @@ onMounted(() => {
                   </button>
                 </LockedControlGuard>
               </div>
-            </div>
-
-            <p class="text-muted-foreground leading-relaxed">{{ t('cfTurnstileIntro') }}</p>
-
             <!-- Auto-Setup Target Domain & Widget Mode -->
             <div class="grid grid-cols-1 gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 sm:grid-cols-2">
               <div>
@@ -1417,20 +1247,7 @@ onMounted(() => {
               <div>
                 <div class="mb-1.5 flex items-center gap-1.5">
                   <label class="font-medium text-foreground">{{ t('cfTurnstileModeLabel') }}</label>
-                  <span class="group/mode relative inline-flex cursor-help items-center text-muted-foreground hover:text-foreground">
-                    <Icon icon="tabler:help-circle" width="14" height="14" />
-                    <span
-                      role="tooltip"
-                      class="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 hidden w-72 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-normal leading-relaxed text-slate-100 shadow-lg group-hover/mode:block"
-                    >
-                      <span class="block font-semibold text-emerald-300">{{ t('cfTurnstileModeManaged') }}</span>
-                      <span class="mb-1.5 block text-slate-200">{{ t('cfTurnstileModeManagedDesc') }}</span>
-                      <span class="block font-semibold text-amber-300">{{ t('cfTurnstileModeNonInteractive') }}</span>
-                      <span class="mb-1.5 block text-slate-200">{{ t('cfTurnstileModeNonInteractiveDesc') }}</span>
-                      <span class="block font-semibold text-sky-300">{{ t('cfTurnstileModeInvisible') }}</span>
-                      <span class="block text-slate-200">{{ t('cfTurnstileModeInvisibleDesc') }}</span>
-                    </span>
-                  </span>
+                  <FieldHelpTip :text="t('helpModes')" />
                 </div>
                 <SegmentedControl
                   v-model="turnstileMode"
@@ -1440,7 +1257,7 @@ onMounted(() => {
                     { value: 'invisible', label: t('cfTurnstileModeInvisible') }
                   ]"
                 />
-                <p class="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{{ turnstileModeHint }}</p>
+                <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">{{ turnstileModeHint }}</p>
               </div>
             </div>
 
@@ -1471,14 +1288,14 @@ onMounted(() => {
             <!-- Site Key & Secret Key -->
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSiteKey') }}</label>
-                <input v-model.trim="form.turnstile_site_key" type="text" autocomplete="off" placeholder="0x4AAAAAAA..." class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSiteKey') }} <FieldHelpTip :text="t('helpSiteKey')" /></label>
+                <input data-setting-id="turnstile_site_key" v-model.trim="form.turnstile_site_key" type="text" autocomplete="off" placeholder="demo_token_placeholder" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
               </div>
               <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }}</label>
+                <label class="mb-1 block font-medium text-foreground">{{ t('secTurnstileSecretKey') }} <FieldHelpTip :text="t('helpSecretKey')" /></label>
                 <div class="relative">
-                  <input v-model.trim="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" autocomplete="off" placeholder="0x4AAAAAAA..." class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
-                  <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
+                  <input data-setting-id="turnstile_secret_key" v-model.trim="form.turnstile_secret_key" :type="secretVisible.turnstileSecret ? 'text' : 'password'" autocomplete="off" placeholder="demo_token_placeholder" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-12 font-mono text-foreground focus:border-emerald-500 focus:outline-none">
+                  <button type="button" :aria-label="t('showSecret')" class="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.turnstileSecret = !secretVisible.turnstileSecret">
                     <Icon :icon="secretVisible.turnstileSecret ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
                   </button>
                 </div>
@@ -1486,11 +1303,11 @@ onMounted(() => {
             </div>
 
             <!-- Mutually Exclusive Verification Scope (Locked until Site Key & Secret Key are filled) -->
-            <LockedControlGuard :locked="!hasTurnstileKeys" :reason="t('secLockNeedTurnstileKeys')">
+            <LockedControlGuard :locked="!hasTurnstileKeys" :action-label="t('goKeys')" :action="() => jumpToSetting(form.turnstile_site_key ? 'turnstile_secret_key' : 'turnstile_site_key')" :reason="t('secLockNeedTurnstileKeys')">
               <div class="space-y-2 border-t border-border/60 pt-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-1.5 font-medium text-foreground">
-                    <span>{{ t('cfTurnstileScopeLabel') }}</span>
+                    <span>{{ t('cfTurnstileScopeLabel') }} <FieldHelpTip :text="t('helpScope')" /></span>
                     <Icon v-if="!hasTurnstileKeys" icon="tabler:lock" width="12" height="12" class="text-muted-foreground" />
                   </div>
                   <span
@@ -1509,88 +1326,17 @@ onMounted(() => {
                     { value: 'global', label: t('cfTurnstileScopeGlobal') }
                   ]"
                 />
-                <p class="text-[11px] leading-relaxed text-muted-foreground">{{ turnstileScopeHint }}</p>
+                <p class="text-xs leading-relaxed text-muted-foreground">{{ turnstileScopeHint }}</p>
               </div>
             </LockedControlGuard>
-          </section>
+          </CollapsibleSection>
+          <EdgeProtection ref="edge" :form="security" :api-index="apiIndex" :panel="panel" :dirty="dirty" :saving="saving"
+            :has-cf-token="hasCfToken" v-model:draft="hostDraft" />
         </template>
 
-        <!-- ==================== 4. SECURITY & LOGIN (incl. Passkey & Turnstile Dependency Section) ==================== -->
         <template v-else-if="activeSettingsSection === 'security'">
-          <div>
-            <h1 class="text-xl font-bold tracking-tight text-foreground">{{ t('navSettingsSecurity') }}</h1>
-          </div>
-
-          <SecurityCenter :token-configured="Boolean(baseline.cf_waf_token)" :form="security" :api-index="apiIndex" :panel="panel" :dirty="dirty" :saving="saving" />
-          <section
-            data-setting-id="sec_credentials"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('sec_credentials')"
-          >
-            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secAdminUserTitle') }}</h2>
-            <div>
-              <label class="mb-1.5 block font-medium text-foreground">{{ t('adminUsername') }}</label>
-              <input v-model="form.username" type="text" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground">
-            </div>
-            <div>
-              <button type="button" class="h-8 rounded-lg border border-border bg-card px-3 font-medium text-foreground hover:bg-muted" @click="changePassword = !changePassword">
-                {{ t('secChangePasswordBtn') }}
-              </button>
-            </div>
-            <div v-if="changePassword" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('secNewPassword') }}</label><input v-model="form.password" type="password" autocomplete="new-password" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground"></div>
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('secConfirmPassword') }}</label><input v-model="form.confirm_password" type="password" autocomplete="new-password" class="h-9 w-full rounded-lg border border-input bg-background px-3 text-foreground"></div>
-            </div>
-          </section>
-
-          <section
-            data-setting-id="sec_passkey"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('sec_passkey')"
-          >
-            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secPasskeyTitle') }}</h2>
-            <div class="flex flex-wrap gap-2">
-              <input v-model.trim="passkeyName" type="text" :placeholder="t('secPasskeyNamePlaceholder')" class="h-9 flex-1 rounded-lg border border-input bg-background px-3 text-foreground">
-              <button type="button" :disabled="passkeyBusy || !passkeySupported" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950" @click="registerPasskey">
-                <Icon icon="tabler:fingerprint" width="15" height="15" />
-                <span>{{ t('secPasskeyAddBtn') }}</span>
-              </button>
-            </div>
-            <p v-if="!passkeys.length" class="text-muted-foreground">{{ t('secPasskeyEmpty') }}</p>
-            <ul v-else class="divide-y divide-border/60 rounded-lg border border-border/70">
-              <li v-for="pk in passkeys" :key="pk.id" class="flex items-center justify-between px-3.5 py-2.5">
-                <div>
-                  <div class="font-medium text-foreground">{{ pk.name || pk.id }}</div>
-                  <div class="font-mono text-[11px] text-muted-foreground">{{ pk.created_at ? new Date(pk.created_at).toLocaleString() : '' }}</div>
-                </div>
-                <button type="button" class="rounded-md px-2 py-1 text-rose-500 hover:bg-rose-500/10" @click="deletePasskey(pk.id)">{{ t('deleteBtn') }}</button>
-              </li>
-            </ul>
-          </section>
-
-          <section
-            data-setting-id="sec_advanced"
-            class="rounded-xl border border-border bg-card p-6 space-y-4 text-xs"
-            :class="highlightRing('sec_advanced')"
-          >
-            <h2 class="border-b border-border/60 pb-3 text-sm font-bold text-foreground">{{ t('secAdvancedTitle') }}</h2>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label class="mb-1 block font-medium text-foreground">{{ t('secCustomUa') }}</label><input v-model="form.ua" type="text" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground"></div>
-              <div>
-                <label class="mb-1 block font-medium text-foreground">{{ t('secAppPassword') }}</label>
-                <div class="relative">
-                  <input v-model="form.app_password" :type="secretVisible.appPassword ? 'text' : 'password'" class="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-9 font-mono text-foreground">
-                  <button type="button" class="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground" @click="secretVisible.appPassword = !secretVisible.appPassword">
-                    <Icon :icon="secretVisible.appPassword ? 'tabler:eye-off' : 'tabler:eye'" width="15" height="15" />
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div>
-              <label class="mb-1 block font-medium text-foreground">{{ t('secJwtSecret') }}</label>
-              <input v-model="form.jwt_secret" type="password" autocomplete="off" class="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-foreground">
-            </div>
-          </section>
+          <h1 class="text-xl font-bold tracking-tight">{{ t('navSettingsSecurity') }}</h1>
+          <SecurityCenter :form="security" v-model:ua="form.ua" :api-index="apiIndex" :panel="panel" />
         </template>
 
         <!-- ==================== 5. PING NODES ==================== -->
@@ -1613,11 +1359,9 @@ onMounted(() => {
             </a>
           </div>
 
-          <section
-            data-setting-id="ping_nodes"
-            class="rounded-xl border border-border bg-card p-6 space-y-3 text-xs"
-            :class="highlightRing('ping_nodes')"
-          >
+          <CollapsibleSection id="ping_nodes" default-open icon="tabler:radar-2" :title="t('navSettingsPing')" :subtitle="t('helpPing')"
+            :badge="['custom_ct','custom_cu','custom_cm','custom_bd','node_1','node_2','node_3','node_4'].filter(k => form[k]).length + '/8'">
+            <span>Host / Port <FieldHelpTip :text="t('helpPing')" /></span>
             <div
               v-for="field in ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4']"
               :key="field"
@@ -1626,19 +1370,20 @@ onMounted(() => {
               <input v-model.trim="form[`${field}_name`]" type="text" class="h-9 rounded-lg border border-input bg-background px-3 font-medium text-foreground">
               <input v-model.trim="form[field]" type="text" placeholder="host[:port]" class="h-9 rounded-lg border border-input bg-background px-3 font-mono text-foreground">
             </div>
-          </section>
+          </CollapsibleSection>
         </template>
       </template>
     </div>
 
+    <DangerConfirmModal ref="confirmDialog" />
     <!-- Sticky Bottom Frosted Glass Save Bar -->
-    <div class="emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-      <div class="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3">
-        <span class="flex items-center gap-2 text-xs text-muted-foreground">
+    <div class="settings-save emerald-surface sticky bottom-0 z-30 border-t border-border/80 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+      <div class="mx-auto flex max-w-[880px] items-center justify-between gap-2">
+        <span class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground wrap-anywhere">
           <span class="size-2 rounded-full" :class="dirty ? 'bg-amber-500' : 'bg-emerald-500'" />
-          <span>{{ dirty ? t('settingsUnsavedHint') : panel }}</span>
+          <span class="truncate" :title="panel">{{ dirty ? t('settingsUnsavedHint') : panel }}</span>
         </span>
-        <div class="flex items-center gap-2.5">
+        <div class="flex shrink-0 items-center gap-2">
           <button
             type="button"
             :disabled="loading || saving"
@@ -1650,7 +1395,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="loading || saving || !dirty"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
             @click="saveAllSettings"
           >
             <Icon v-if="saving" icon="tabler:loader-2" width="15" height="15" class="animate-spin" />
@@ -1661,3 +1406,37 @@ onMounted(() => {
     </div>
   </div>
 </template>
+<style>
+@reference "../../styles/main.css";
+.settings-page .hint { @apply font-normal text-muted-foreground; }
+.settings-page .guide { @apply rounded-lg border border-border bg-muted/35 px-3 py-2.5; }
+.settings-page summary { @apply cursor-pointer font-semibold; }
+.settings-page label { @apply min-w-0 font-medium; }
+.settings-page .setting-input {
+  @apply mt-1 block h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 font-mono text-xs font-normal focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15;
+}
+.settings-page .action {
+  @apply inline-flex min-h-9 scroll-my-24 max-w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1 font-medium transition-colors hover:border-emerald-500/50 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50;
+}
+.settings-page .notice { @apply rounded-lg bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-300; }
+.settings-page .signal { @apply rounded-lg bg-emerald-500/10 px-3 py-2 font-semibold text-emerald-800 dark:text-emerald-300; }
+
+.settings-page { --input: oklch(0.59 0.015 265); }
+.dark .settings-page { --input: oklch(0.56 0.016 265); }
+.settings-page input[type="checkbox"] { @apply size-4 shrink-0 cursor-pointer accent-emerald-700 dark:accent-emerald-400; }
+.settings-page :is(button,a):active { transform: scale(.98); }
+.settings-page :is(button,a,input,textarea,select):focus-visible, .setting-highlight {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.settings-page > div { overflow-wrap: anywhere; }
+body:has(.settings-save) .admin-toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+@media (width < 768px), (pointer: coarse) {
+  .settings-page :is(button,a,select,label:has(input),input:not([type="checkbox"],[type="file"])) { min-height: 44px; }
+  .settings-page :is(button,a) { min-width: 44px; }
+  .settings-page .setting-input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-page :is(button,a):active { transform: none; }
+}
+</style>

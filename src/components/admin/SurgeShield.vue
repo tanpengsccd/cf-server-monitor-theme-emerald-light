@@ -1,14 +1,17 @@
 <script setup>
-import { Icon } from '@iconify/vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useAdminSession } from '../../composables/useAdminSession.js'
 import { adminPost } from '../../utils/adminApi.js'
-import { currentLang } from '../../utils/i18n.js'
+import { currentLang, t } from './i18n.js'
 import { ranges } from './securitySettings.js'
 import SegmentedControl from './SegmentedControl.vue'
+import CollapsibleSection from './CollapsibleSection.vue'
+import LockedControlGuard from './LockedControlGuard.vue'
+import FieldHelpTip from './FieldHelpTip.vue'
+import { jumpToSetting } from './settingFocus.js'
+import DangerConfirmModal from './DangerConfirmModal.vue'
+const confirmDialog = ref(null)
 
 const props = defineProps({ form: Object, apiIndex: Number, panel: String })
-const { highlightedSettingId } = useAdminSession()
 const zh = computed(() => currentLang.value === 'zh')
 const modes = computed(() => [
   { value: 'auto', label: zh.value ? '自动熔断' : 'Auto' },
@@ -62,11 +65,11 @@ async function refresh(override) {
   if (visible()) timer = setTimeout(() => refresh(), 10000)
 }
 
-function override(minutes) {
+async function override(minutes) {
   const message = minutes
     ? (zh.value ? `强制开启静态保护 ${minutes} 分钟？` : `Force static mode for ${minutes} minutes?`)
     : (zh.value ? '立即解除当前熔断？永久静态策略仍然生效。' : 'Release the override? Always-static mode stays in effect.')
-  if (!overriding.value && window.confirm(props.panel + '\n' + message)) {
+  if (!overriding.value && await confirmDialog.value.confirm(t(minutes ? 'forceStatic' : 'releaseStatic'), props.panel, message)) {
     refresh(minutes ? { command: 'force', minutes } : { command: 'release' })
   }
 }
@@ -91,17 +94,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="card" class="security-card" data-setting-id="sec_surge" :class="{ 'ring-2 ring-emerald-500': highlightedSettingId === 'sec_surge' }">
-    <h2><Icon icon="tabler:activity-heartbeat" width="18" />Surge Shield · {{ zh ? '突发流量静态降级' : 'Traffic surge protection' }}</h2>
+  <CollapsibleSection id="sec_surge" default-open icon="tabler:activity-heartbeat" :title="t('surgeTitle')" :subtitle="t('surgeSub')"
+    :badge="modes.find(item => item.value === form.surge_shield_mode)?.label" :tone="form.surge_shield_mode === 'off' ? 'neutral' : 'on'">
+    <div data-setting-id="surge_shield_mode" class="flex flex-wrap items-center gap-1">
     <SegmentedControl v-model="form.surge_shield_mode" :options="modes" aria-label="Surge Shield" />
-    <details class="guide">
-      <summary>{{ zh ? '进阶阈值和快照周期' : 'Thresholds and snapshots' }}</summary>
-      <label v-for="[key, label] in thresholds" :key="key" class="mt-2 flex items-center justify-between gap-2">
-        <span>{{ label }} <span class="hint">{{ ranges[key].join('–') }}</span></span>
-        <span class="w-24 shrink-0"><input v-model="form[key]" type="number" :min="ranges[key][0]" :max="ranges[key][1]"></span>
-      </label>
-    </details>
-    <div class="space-y-3 rounded-xl border border-border p-3 tabular-nums sm:p-4">
+      <FieldHelpTip :text="t('helpSurge')" />
+    </div>
+    <div ref="card" class="space-y-3 rounded-xl border border-border p-3 tabular-nums sm:p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <strong>{{ zh ? '实时护盾状态' : 'Live shield status' }}</strong>
         <span v-if="status" :class="status.active ? 'notice' : 'signal'">
@@ -129,5 +128,15 @@ onBeforeUnmount(() => {
         <button type="button" class="action col-span-3 sm:ml-auto" :disabled="overriding" @click="override(0)">{{ zh ? '立即解除当前熔断' : 'Release now' }}</button>
       </div>
     </div>
-  </section>
+    <CollapsibleSection id="surge_thresholds" :title="t('thresholds')" :subtitle="t('thresholdsSub')"
+      :badge="form.surge_shield_req_10s + ' req/10s · ' + form.surge_shield_ws_concurrent + ' WS · ' + t('cooldown') + ' ' + form.surge_shield_cooldown_sec + 's'">
+      <LockedControlGuard :locked="form.surge_shield_mode === 'off'" :reason="t('needSurge')" :action-label="t('goSurge')" :action="() => jumpToSetting('surge_shield_mode')">
+        <div v-for="[key, label] in thresholds" :key="key" class="flex items-center justify-between gap-2 py-1">
+          <div><label :for="key">{{ label }} · {{ ranges[key].join('–') }}</label><FieldHelpTip :text="t('help_' + key)" /></div>
+          <span class="w-24 shrink-0"><input :id="key" :data-setting-id="key" class="setting-input" v-model="form[key]" type="number" :min="ranges[key][0]" :max="ranges[key][1]"></span>
+        </div>
+      </LockedControlGuard>
+    </CollapsibleSection>
+  </CollapsibleSection>
+  <DangerConfirmModal ref="confirmDialog" />
 </template>

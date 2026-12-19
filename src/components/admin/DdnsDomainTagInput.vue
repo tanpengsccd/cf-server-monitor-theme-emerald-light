@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { isValidFqdn, parseDdnsDomains } from '../../utils/adminApi.js'
 import { t } from '../../utils/i18n.js'
 
@@ -9,13 +9,14 @@ const props = defineProps({
   placeholder: { type: String, default: '' },
   validate: { type: Function, default: isValidFqdn },
   label: String,
+  hint: String,
   disabled: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['update:modelValue', 'validation-error'])
 
 const inputRef = ref(null)
-const draft = ref('')
+const draft = defineModel('draft', { type: String, default: '' })
 const composing = ref(false)
 const invalidHint = ref('')
 
@@ -67,12 +68,13 @@ const handleKeydown = (e) => {
   }
 }
 
-const handlePaste = (e) => {
+const handlePaste = async (e) => {
   if (props.disabled || composing.value) return
   const pasted = e.clipboardData?.getData('text') || ''
   if (pasted.trim()) {
     e.preventDefault()
     draft.value = draft.value ? `${draft.value},${pasted}` : pasted
+    await nextTick()
     commitDraft()
   }
 }
@@ -128,8 +130,8 @@ defineExpose({
       <Icon icon="tabler:alert-circle" width="13" height="13" />
       <span>{{ invalidHint }}</span>
     </div>
-    <p v-else class="text-[11px] text-muted-foreground">
-      {{ t('ddnsMultiDomainHint') }}
+    <p v-else class="text-xs text-muted-foreground">
+      {{ hint || t('ddnsMultiDomainHint') }}
     </p>
   </div>
 </template>

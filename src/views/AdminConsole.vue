@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, h, inject, nextTick, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { settingsSections } from '../components/admin/navigation.js'
 import AdminLoginView from '../components/admin/AdminLoginView.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
 import { areAdminRouteQueriesEqual, buildAdminRouteQuery, buildConsumedTokenQuery, parseTokenPrefill, resolveAdminTab } from '../utils/adminApi.js'
@@ -63,12 +64,12 @@ const {
   visitorPreviewMode,
   activeAdminTab,
   activeSettingsSection,
+  settingsGroupExpanded,
   selectedApiIndex,
   navigateAdmin
 } = useAdminSession()
 
 const tokenPrefill = computed(() => parseTokenPrefill(route.query))
-const VALID_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
 
 const isLoggedIn = computed(() => Boolean(appState.isLoggedIn.value))
 const showDashboard = computed(() =>
@@ -95,8 +96,9 @@ const syncQueryToSession = () => {
     if (tab) {
       if (q.tab === 'api_tokens' || tokenPrefill.value) visitorPreviewMode.value = false
       activeAdminTab.value = tab
+      if (tab === 'settings') settingsGroupExpanded.value = true
     }
-    if (typeof q.section === 'string' && VALID_SECTIONS.has(q.section)) {
+    if (typeof q.section === 'string' && Object.hasOwn(settingsSections, q.section)) {
       activeSettingsSection.value = q.section
     }
   } finally {
@@ -154,12 +156,12 @@ const handleLoggedIn = async () => {
   <Dashboard v-else-if="showDashboard" />
 
   <!-- Authenticated: Focused Single-Column Settings / API-MCP / Database / Theme Store -->
-  <main v-else class="mx-auto w-full max-w-[1200px] flex-1 px-4 py-5">
+  <main v-else class="mx-auto w-full max-w-[1200px] flex-1" :class="{ 'px-4 py-5': !['settings', 'account'].includes(activeAdminTab) }">
     <Suspense>
       <template #default>
         <AdminSettingsView
           :key="selectedApiIndex"
-          v-if="activeAdminTab === 'settings'"
+          v-if="activeAdminTab === 'settings' || activeAdminTab === 'account'"
           :api-index="selectedApiIndex"
           @go-servers="navigateAdmin('servers')"
         />

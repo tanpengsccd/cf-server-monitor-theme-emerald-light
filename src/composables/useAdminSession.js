@@ -23,7 +23,7 @@ const mobileSidebarOpen = ref(false)
 const visitorPreviewMode = ref(false)
 
 // Active Admin Navigation State
-const activeAdminTab = ref('servers') // 'servers' | 'settings' | 'apiMcp' | 'database' | 'themeStore'
+const activeAdminTab = ref('servers') // 'servers' | 'settings' | 'account' | 'apiMcp' | 'database' | 'themeStore'
 const activeSettingsSection = ref('display') // 'display' | 'notifications' | 'cloudflare' | 'security' | 'ping'
 const settingsGroupExpanded = ref(true)
 const selectedApiIndex = ref(0)

@@ -26,7 +26,8 @@ export function useSettingFocus(loading) {
     await nextTick()
     const field = 'input:not(:disabled), textarea:not(:disabled), select:not(:disabled)'
     const focus = el.matches(field) ? el : el.querySelector(field) || el.querySelector('button:not(:disabled)') || el
-    const anchor = el.matches('section') ? el.querySelector('button') : focus
+    const guard = el.closest?.('fieldset:disabled')?.parentElement.querySelector('[data-lock-trigger]')
+    const anchor = guard || (el.matches('section') ? el.querySelector('button') : focus)
     if (!anchor?.isConnected) return
     anchor.focus({ preventScroll: true })
     anchor.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
@@ -34,4 +35,32 @@ export function useSettingFocus(loading) {
     anchor.classList.add('setting-highlight')
     setTimeout(() => anchor.classList.remove('setting-highlight'), 2600)
   }, { flush: 'post', immediate: true })
+}
+
+// 兼容旧版 action 的错误名和 REST 的错误码。
+const errorTargets = {
+  passwordRequired: ['password', '', 'account'],
+  invalidAppPassword: ['app_password', '', 'account'],
+  invalidUserAgent: ['ua', 'security'],
+  invalidPingNodeFormat: ['ping_nodes', 'ping'],
+  invalidThemeOptionsFormat: ['theme_options', 'display'],
+  tgBotTokenRequired: ['notif_channels', 'notifications'],
+  notificationWebhookUrlRequired: ['notification_webhook_url', 'notifications'],
+  turnstileSiteKeyRequired: ['turnstile_site_key', 'cloudflare'],
+  turnstileSecretKeyRequired: ['turnstile_secret_key', 'cloudflare'],
+  invalid_cf_dns_zone_id: ['cf_dns_zone_id', 'cloudflare']
+}
+const restErrors = {
+  invalid_app_password: 'invalidAppPassword',
+  invalid_user_agent: 'invalidUserAgent',
+  invalid_ping_node: 'invalidPingNodeFormat',
+  tg_bot_token_required: 'tgBotTokenRequired',
+  webhook_url_required: 'notificationWebhookUrlRequired',
+  turnstile_site_key_required: 'turnstileSiteKeyRequired',
+  turnstile_secret_key_required: 'turnstileSecretKeyRequired'
+}
+
+export function settingErrorTarget({ code, error }) {
+  const key = restErrors[code] || (Object.hasOwn(errorTargets, code) ? code : error)
+  return Object.hasOwn(errorTargets, key) ? errorTargets[key] : null
 }

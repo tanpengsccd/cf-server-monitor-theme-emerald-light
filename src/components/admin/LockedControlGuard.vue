@@ -14,14 +14,14 @@ defineProps({
 
 <template>
   <div class="min-w-0 max-w-full" :class="block ? 'block w-full' : 'inline-block'">
-    <div class="relative">
-      <fieldset :disabled="locked" :inert="locked" class="min-w-0" :class="{ 'pointer-events-none select-none opacity-50': locked }">
+    <div class="relative" :class="{ 'pr-7': locked }">
+      <fieldset :disabled="locked" :inert="locked" class="min-w-0" :class="{ 'pointer-events-none select-none opacity-65': locked }">
         <slot />
       </fieldset>
       <FieldHelpTip v-if="locked" block class="absolute inset-0" :text="reason">
-        <button type="button" class="flex size-full cursor-not-allowed items-start justify-end rounded-lg"
+        <button type="button" data-lock-trigger class="flex size-full cursor-not-allowed items-start justify-end rounded-lg"
           :aria-label="reason" @click.stop.prevent="showAdminToast(reason, 'error')">
-          <span class="rounded-md bg-card p-1 text-amber-800 shadow-sm dark:text-amber-300">
+          <span class="rounded-md bg-amber-500/10 p-1 text-amber-800 dark:text-amber-300">
             <Icon icon="tabler:lock" width="15" />
           </span>
         </button>

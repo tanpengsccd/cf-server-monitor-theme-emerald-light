@@ -40,6 +40,8 @@ const route = useRoute()
 const router = useRouter()
 const {
   sidebarExpanded,
+  mobileSidebarOpen,
+  settingsPaletteOpen,
   visitorPreviewMode,
   selectedApiIndex,
   toastState,
@@ -318,17 +320,10 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
   <div class="relative flex min-h-screen supports-[height:100dvh]:min-h-dvh flex-col">
     <div class="emerald-ambient pointer-events-none fixed inset-x-0 top-0 -z-10 h-80" />
 
-    <!-- Lazy-Mounted Gen-2 Collapsible Left Sidebar & Cmd+K Settings Search -->
-    <AdminSidebar
-      v-if="showAdminChrome"
-      :site-title="siteTitle"
-      @logout="onAdminLogout"
-    />
-    <SettingsCommandPalette v-if="showAdminChrome" />
-
     <!-- Main Workspace Shell (shifts cleanly for 60px rail / 240px sidebar on desktop) -->
     <div
-      class="flex min-h-screen supports-[height:100dvh]:min-h-dvh min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out"
+      class="flex min-h-screen supports-[height:100dvh]:min-h-dvh min-w-0 flex-1 flex-col"
+      :inert="showAdminChrome && (mobileSidebarOpen || settingsPaletteOpen)"
       :class="showAdminChrome ? (sidebarExpanded ? 'md:pl-[240px]' : 'md:pl-[60px]') : ''"
     >
       <AppHeader
@@ -403,12 +398,20 @@ const showAdminChrome = computed(() => !embedMode.value && showApp.value && isLo
       <AppFooter v-if="!embedMode" :server-version="serverVersion" />
     </div>
 
+    <!-- Lazy-Mounted Gen-2 Collapsible Left Sidebar & Cmd+K Settings Search -->
+    <AdminSidebar
+      v-if="showAdminChrome"
+      :site-title="siteTitle"
+      @logout="onAdminLogout"
+    />
+    <SettingsCommandPalette v-if="showAdminChrome" />
+
     <!-- Global Emerald Admin Toast Notification -->
     <Transition name="fade">
       <div
         v-if="toastState.message"
         role="status"
-        class="fixed bottom-5 right-5 z-[60] flex max-w-sm items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md"
+        class="admin-toast fixed bottom-5 right-5 z-[60] flex max-w-[min(24rem,calc(100vw-40px))] items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md"
         :class="toastState.type === 'error'
           ? 'border-rose-500/40 bg-rose-500/15 text-rose-700 dark:bg-rose-950/90 dark:text-rose-200'
           : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-200'"

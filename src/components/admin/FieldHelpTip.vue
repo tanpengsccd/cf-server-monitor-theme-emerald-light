@@ -6,7 +6,7 @@ let recent = 0
 import { Icon } from '@iconify/vue'
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
-const props = defineProps({ text: { type: String, required: true }, block: Boolean })
+const props = defineProps({ text: { type: String, required: true }, block: Boolean, disabled: Boolean })
 const id = useId()
 const trigger = ref(null)
 const bubble = ref(null)
@@ -18,7 +18,8 @@ let pinned = false
 function position() {
   if (!bubble.value || !trigger.value) return
   const r = trigger.value.getBoundingClientRect()
-  const { width, height } = bubble.value.getBoundingClientRect()
+  if (!r.width || r.bottom < 0 || r.top > innerHeight) return hide()
+  const { offsetWidth: width, offsetHeight: height } = bubble.value
   const above = r.top >= height + 16
   const x = Math.max(8, Math.min(innerWidth - width - 8, r.left + (r.width - width) / 2))
   const y = Math.max(8, Math.min(innerHeight - height - 8, above ? r.top - height - 8 : r.bottom + 8))
@@ -30,12 +31,13 @@ function hide() {
   pinned = open.value = false
 }
 function show() {
+  if (props.disabled) return
   clearTimeout(timer)
   open.value = true
   nextTick(position)
 }
 function hover(e) {
-  if (e.pointerType !== 'mouse' || open.value) return
+  if (props.disabled || e.pointerType !== 'mouse' || open.value) return
   timer = setTimeout(show, Date.now() - recent < 300 ? 0 : 160)
 }
 function outside(e) {
@@ -49,7 +51,7 @@ function escape(e) {
 }
 watch(open, (visible, _, cleanup) => {
   if (!visible) return
-  const events = { resize: position, scroll: hide, pointerdown: outside, keydown: escape }
+  const events = { resize: position, scroll: position, pointerdown: outside, keydown: escape }
   for (const [type, fn] of Object.entries(events)) window.addEventListener(type, fn, true)
   cleanup(() => {
     for (const [type, fn] of Object.entries(events)) window.removeEventListener(type, fn, true)
@@ -69,7 +71,7 @@ onBeforeUnmount(hide)
       </button>
     </slot>
     <Teleport to="body">
-      <div v-if="open" :id="id" ref="bubble" role="tooltip" :style="style"
+      <div v-if="open && !disabled" :id="id" ref="bubble" role="tooltip" :style="style"
         class="field-tip pointer-events-none fixed z-[90] max-w-[min(21rem,calc(100vw-16px))] rounded-lg border border-white/20 px-3 py-2 text-xs leading-5 whitespace-normal shadow-lg">
         {{ text }}
       </div>

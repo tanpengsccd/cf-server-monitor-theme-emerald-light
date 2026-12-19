@@ -1,3 +1,4 @@
+import { adminTabs, settingsSections } from '../components/admin/navigation.js'
 import { getApiBaseByIndex } from './config.js'
 import { STORAGE } from './constants.js'
 import { http } from './http.js'
@@ -185,8 +186,8 @@ export const buildCloudflareTurnstileDashboardUrl = (accountId = '') => {
   return 'https://dash.cloudflare.com/?to=/:account/turnstile'
 }
 
-const VALID_ADMIN_TABS = new Set(['servers', 'settings', 'apiMcp', 'database', 'themeStore'])
-const VALID_SETTINGS_SECTIONS = new Set(['display', 'notifications', 'cloudflare', 'security', 'ping'])
+const VALID_ADMIN_TABS = new Set(Object.keys(adminTabs))
+const VALID_SETTINGS_SECTIONS = new Set(Object.keys(settingsSections))
 
 export const resolveAdminTab = (tab) => {
   if (tab === 'api_tokens') return 'apiMcp'

@@ -4,6 +4,7 @@ import { usePopover } from '../composables/usePopover.js'
 import { usePerformanceSettings } from '../composables/usePerformanceSettings.js'
 import { t } from '../utils/i18n.js'
 
+defineProps({ sidebar: Boolean, expanded: Boolean })
 const { perf, isLightweightMode, throttleOptions } = usePerformanceSettings()
 const { root: rootRef, panel, open, narrow } = usePopover()
 </script>
@@ -12,23 +13,25 @@ const { root: rootRef, panel, open, narrow } = usePopover()
   <div ref="rootRef" class="relative shrink-0">
     <button
       type="button"
-      class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
-      :class="isLightweightMode
+      :class="sidebar ? 'side-item' : ['inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors', isLightweightMode
         ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-        : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'"
-      :title="t('perfSettings')"
+        : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground']"
+      :aria-label="t(sidebar ? 'adminPerf' : 'perfSettings')"
+      :title="sidebar ? '' : t('perfSettings')"
       :aria-expanded="open"
       @click.stop="open = !open"
     >
       <ControlIcon name="bolt" :size="16" />
-      <span class="hidden md:inline">{{ t('perfSettings') }}</span>
+      <span v-if="sidebar && expanded" class="flex-1 text-left">{{ t('adminPerf') }}</span>
+      <span v-else-if="!sidebar" class="hidden md:inline">{{ t('perfSettings') }}</span>
     </button>
 
-    <Teleport to="body" :disabled="!narrow">
+    <Teleport to="body" :disabled="!narrow && !sidebar">
     <div
       ref="panel"
       v-if="open"
-      class="cf-popover absolute right-0 top-10 z-40 w-80 rounded-xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-xl shadow-black/15 dark:shadow-black/45"
+      :class="sidebar && !narrow ? ['fixed bottom-4 max-h-[calc(100dvh-32px)] overflow-y-auto', expanded ? 'left-[248px]' : 'left-[68px]'] : 'absolute right-0 top-10'"
+      class="cf-popover z-40 w-80 rounded-xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-xl shadow-black/15 dark:shadow-black/45"
     >
       <div class="mb-2.5 flex items-center justify-between border-b border-border/60 pb-2">
         <div class="flex items-center gap-1.5 font-semibold text-foreground">

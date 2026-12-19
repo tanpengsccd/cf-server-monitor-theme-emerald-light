@@ -1,7 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import ControlIcon from './ui/ControlIcon.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAdminSession } from '../composables/useAdminSession.js'
 import { useTheme } from '../composables/useTheme.js'
@@ -12,6 +12,7 @@ import FleetConnection from './FleetConnection.vue'
 import PerformancePopover from './PerformancePopover.vue'
 import ThemeOptionsModal from './ThemeOptionsModal.vue'
 
+const AdminBreadcrumb = defineAsyncComponent(() => import('./admin/AdminBreadcrumb.vue'))
 const props = defineProps({
   siteTitle: { type: String, default: 'CF Server Monitor' },
   isLoggedIn: { type: Boolean, default: false },
@@ -23,12 +24,9 @@ const router = useRouter()
 const route = useRoute()
 const { themeMode, cycleThemeMode } = useTheme()
 const {
-  sidebarExpanded,
   mobileSidebarOpen,
   visitorPreviewMode,
   activeAdminTab,
-  activeSettingsSection,
-  activeDetailBreadcrumbName,
   toggleVisitorPreview,
   navigateAdmin,
   openSettingsPalette
@@ -44,7 +42,7 @@ const handleMenuEscape = (e) => {
 }
 
 const handleHeaderResize = () => {
-  if (menuOpen.value && typeof window !== 'undefined' && window.innerWidth >= 768) {
+  if (menuOpen.value && window.matchMedia('(min-width: 768px)').matches) {
     menuOpen.value = false
   }
 }
@@ -84,38 +82,7 @@ const isAdminLoginRoute = computed(() => route.path === '/admin' && !props.isLog
 const isStaticAdminTab = computed(() =>
   props.showAdminChrome && route.path === '/admin' && activeAdminTab.value !== 'servers'
 )
-const showWsBadge = computed(() => !isAdminLoginRoute.value && !isStaticAdminTab.value)
-const hideDesktopDuplicateBrand = computed(() => Boolean(props.showAdminChrome && sidebarExpanded.value))
-
-const settingsSectionLabel = computed(() => {
-  const map = {
-    display: t('navSettingsDisplay'),
-    notifications: t('navSettingsNotifications'),
-    cloudflare: t('navSettingsCloudflare'),
-    security: t('navSettingsSecurity'),
-    ping: t('navSettingsPing')
-  }
-  return map[activeSettingsSection.value] || t('navSettingsDisplay')
-})
-
-const adminBreadcrumbSegments = computed(() => {
-  if (!props.showAdminChrome) return []
-  if (route.name === 'server-detail') {
-    return [{ label: activeDetailBreadcrumbName.value || t('rowDetail'), clickable: false }]
-  }
-  if (route.path !== '/admin') return []
-  if (activeAdminTab.value === 'settings') {
-    return [
-      { label: t('navSettings'), clickable: true, onClick: () => navigateAdmin('settings', 'display') },
-      { label: settingsSectionLabel.value, clickable: false }
-    ]
-  }
-  if (activeAdminTab.value === 'apiMcp') return [{ label: t('navApiMcp'), clickable: false }]
-  if (activeAdminTab.value === 'database') return [{ label: t('navDatabase'), clickable: false }]
-  if (activeAdminTab.value === 'themeStore') return [{ label: t('navThemeStore'), clickable: false }]
-  return []
-})
-
+const showWsBadge = computed(() => !isAdminLoginRoute.value && !isStaticAdminTab.value && !(props.showAdminChrome && route.name === 'server-detail'))
 const handleLogoClick = () => {
   if (props.isLoggedIn) {
     navigateAdmin('servers')
@@ -149,10 +116,10 @@ const handleOpenAdmin = () => {
         </button>
 
         <div class="flex min-w-0 items-center gap-2">
-          <button
+          <AdminBreadcrumb v-if="showAdminChrome" />
+          <button v-else
             type="button"
             class="flex min-w-0 items-center gap-2 text-left"
-            :class="hideDesktopDuplicateBrand ? 'md:hidden' : ''"
             @click="handleLogoClick"
           >
             <img
@@ -164,39 +131,6 @@ const handleOpenAdmin = () => {
             >
             <span class="truncate text-base font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
           </button>
-
-          <!-- Expanded-sidebar desktop root breadcrumb (avoids duplicating Cloudflare SM next to 240px sidebar) -->
-          <button
-            v-if="hideDesktopDuplicateBrand"
-            type="button"
-            class="hidden truncate text-sm font-semibold tracking-tight transition-colors md:inline-flex"
-            :class="adminBreadcrumbSegments.length ? 'text-muted-foreground hover:text-foreground' : 'text-foreground'"
-            @click="handleLogoClick"
-          >
-            {{ t('navServers') }}
-          </button>
-
-          <!-- Clickable Admin Sub-Page Breadcrumb -->
-          <nav
-            v-if="adminBreadcrumbSegments.length"
-            aria-label="Breadcrumb"
-            class="hidden min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground sm:flex"
-          >
-            <template v-for="(seg, idx) in adminBreadcrumbSegments" :key="`${idx}-${seg.label}`">
-              <span class="opacity-50">/</span>
-              <button
-                v-if="seg.clickable"
-                type="button"
-                class="truncate transition-colors hover:text-foreground"
-                @click="seg.onClick"
-              >
-                {{ seg.label }}
-              </button>
-              <span v-else class="max-w-[180px] truncate font-semibold text-foreground lg:max-w-[280px]" :title="seg.label">
-                {{ seg.label }}
-              </span>
-            </template>
-          </nav>
 
           <FleetConnection v-if="showWsBadge && sources.length" />
           <span
@@ -211,6 +145,14 @@ const handleOpenAdmin = () => {
         </div>
       </div>
 
+      <button v-if="showAdminChrome" type="button" :aria-label="t('cmdkTriggerPlaceholder')"
+        class="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground hover:border-ring hover:text-foreground"
+        @click="openSettingsPalette">
+        <Icon icon="tabler:search" width="16" />
+        <span class="hidden md:inline">{{ t('cmdkTriggerPlaceholder') }}</span>
+        <kbd class="hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono md:inline">⌘K</kbd>
+      </button>
+      <template v-else>
       <button type="button" class="inline-flex shrink-0 items-center justify-center md:hidden" :aria-expanded="menuOpen"
         :aria-label="t('rowMore')" aria-controls="header-actions" @click="menuOpen = !menuOpen">
         <ControlIcon name="more" :size="20" />
@@ -218,19 +160,6 @@ const handleOpenAdmin = () => {
       <div v-if="menuOpen" class="fixed inset-x-0 top-full h-screen supports-[height:100dvh]:h-dvh md:hidden" @click="menuOpen = false" />
       <div id="header-actions" class="cf-header-actions shrink-0 items-center gap-1.5 whitespace-nowrap md:flex md:gap-1 lg:gap-1.5"
         :class="menuOpen ? 'flex' : 'hidden'" @keydown.esc="menuOpen = false">
-        <!-- Settings Cmd+K Quick Search Trigger (Admin Mode) -->
-        <button
-          v-if="showAdminChrome"
-          type="button"
-          class="hidden h-8 items-center gap-2 rounded-lg border border-border/80 bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:border-emerald-500/45 hover:bg-card hover:text-foreground md:inline-flex"
-          :title="t('cmdkFooterHint')"
-          @click="openSettingsPalette"
-        >
-          <Icon icon="tabler:search" width="14" height="14" />
-          <span class="hidden pr-2 lg:inline">{{ t('cmdkTriggerPlaceholder') }}</span>
-          <kbd class="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">⌘K</kbd>
-        </button>
-
         <!-- Visitor Preview / Exit Preview Toggle (logged-in admins only) -->
         <button
           v-if="isLoggedIn"
@@ -304,8 +233,9 @@ const handleOpenAdmin = () => {
           <ControlIcon name="settings" :size="17" />
         </button>
       </div>
+      </template>
     </div>
 
-    <ThemeOptionsModal v-if="isLoggedIn" v-model:open="showThemeOptions" />
+    <ThemeOptionsModal v-if="!showAdminChrome && isLoggedIn" v-model:open="showThemeOptions" />
   </header>
 </template>

@@ -1,279 +1,200 @@
 <script setup>
 import { Icon } from '@iconify/vue'
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAdminSession } from '../../composables/useAdminSession.js'
+import { useTheme } from '../../composables/useTheme.js'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import { getApiBases, hasMultipleApiBases } from '../../utils/config.js'
-import { t } from '../../utils/i18n.js'
+import { currentLang, t, toggleLanguage } from '../../utils/i18n.js'
+import { adminTabs, settingsSections } from './navigation.js'
+import ControlIcon from '../ui/ControlIcon.vue'
+import PerformancePopover from '../PerformancePopover.vue'
+import ThemeOptionsModal from '../ThemeOptionsModal.vue'
+import FieldHelpTip from './FieldHelpTip.vue'
 
-const props = defineProps({
-  siteTitle: { type: String, default: 'Cloudflare SM' }
-})
-
+defineProps({ siteTitle: { type: String, default: 'Cloudflare SM' } })
 const emit = defineEmits(['logout'])
-
 const router = useRouter()
 const route = useRoute()
 const {
-  sidebarExpanded,
-  mobileSidebarOpen,
-  activeAdminTab,
-  activeSettingsSection,
-  settingsGroupExpanded,
-  selectedApiIndex,
-  adminFleetCounts,
-  toggleSidebarExpanded,
-  navigateAdmin
+  settingsPaletteOpen, sidebarExpanded, mobileSidebarOpen, activeAdminTab, activeSettingsSection, settingsGroupExpanded,
+  selectedApiIndex, adminFleetCounts, toggleSidebarExpanded, navigateAdmin, toggleVisitorPreview
 } = useAdminSession()
-
-const apiBases = computed(() => getApiBases())
-const multiSite = computed(() => hasMultipleApiBases())
-
-const settingsSubItems = computed(() => [
-  { key: 'display', label: t('navSettingsDisplay'), icon: 'tabler:palette' },
-  { key: 'notifications', label: t('navSettingsNotifications'), icon: 'tabler:bell' },
-  { key: 'cloudflare', label: t('navSettingsCloudflare'), icon: 'tabler:cloud' },
-  { key: 'security', label: t('navSettingsSecurity'), icon: 'tabler:shield-lock' },
-  { key: 'ping', label: t('navSettingsPing'), icon: 'tabler:radar-2' }
-])
-
-const isServersActive = computed(() =>
-  (route.path === '/' || (route.path === '/admin' && activeAdminTab.value === 'servers'))
-)
-
-const isTabActive = (tab) => route.path === '/admin' && activeAdminTab.value === tab
-
-const goServers = () => {
-  navigateAdmin('servers')
-  if (route.path !== '/admin' && route.path !== '/') {
-    router.push('/')
-  } else if (route.path === '/admin') {
-    activeAdminTab.value = 'servers'
+const { themeMode, cycleThemeMode } = useTheme()
+const themeTitle = computed(() => t({ light: 'themeLight', dark: 'themeDark', auto: 'themeAuto' }[themeMode.value]))
+const showThemeOptions = ref(false)
+const icons = {
+  servers: 'tabler:server-2', settings: 'tabler:settings', account: 'tabler:user-shield',
+  apiMcp: 'tabler:plug-connected', database: 'tabler:database', themeStore: 'tabler:palette'
+}
+const active = computed(() => route.path === '/admin' ? activeAdminTab.value : route.path === '/' ? 'servers' : '')
+const expanded = computed(() => sidebarExpanded.value || mobileSidebarOpen.value)
+const flyout = ref(false)
+const menu = ref(null)
+const sidebar = ref(null)
+const top = ref(0)
+let timer
+let previous
+const trigger = () => sidebar.value?.querySelector('[data-tab="settings"]')
+function hideMenu() {
+  clearTimeout(timer)
+  flyout.value = false
+}
+function keepMenu() { clearTimeout(timer) }
+function scheduleHide() {
+  if (menu.value?.contains(document.activeElement)) return
+  clearTimeout(timer)
+  timer = setTimeout(hideMenu, 200)
+}
+function openMenu(focus = false) {
+  clearTimeout(timer)
+  if (expanded.value) return
+  top.value = Math.max(8, Math.min(trigger().getBoundingClientRect().top, window.innerHeight - 248))
+  flyout.value = true
+  if (focus) nextTick(() => menu.value?.querySelector('button')?.focus())
+}
+function move(event) {
+  if (!flyout.value || !menu.value) return
+  if (event.key === 'Escape') {
+    hideMenu()
+    trigger()?.focus()
+  } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+    event.preventDefault()
+    const buttons = [...menu.value.querySelectorAll('button')]
+    const i = buttons.indexOf(document.activeElement)
+    buttons[(i + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus()
   }
 }
-
-const goAdminTab = (tab, section = '') => {
-  navigateAdmin(tab, section)
-  if (route.path !== '/admin') {
-    router.push({ path: '/admin', query: section ? { tab, section } : { tab } })
-  }
+function outside(event) {
+  if (!menu.value?.contains(event.target) && !trigger()?.contains(event.target)) hideMenu()
 }
-
-const handleSettingsParentClick = () => {
-  if (!sidebarExpanded.value) {
-    sidebarExpanded.value = true
-    settingsGroupExpanded.value = true
-    goAdminTab('settings', activeSettingsSection.value || 'display')
+function go(tab, section) {
+  hideMenu()
+  if (tab === 'settings' && !section) {
+    if (!expanded.value) return openMenu(true)
+    settingsGroupExpanded.value = !settingsGroupExpanded.value
     return
   }
-  if (isTabActive('settings')) {
-    settingsGroupExpanded.value = !settingsGroupExpanded.value
-  } else {
-    settingsGroupExpanded.value = true
-    goAdminTab('settings', activeSettingsSection.value || 'display')
+  navigateAdmin(tab, section)
+  if (route.path !== '/admin' && !(tab === 'servers' && route.path === '/')) {
+    router.push({ path: '/admin', query: { tab, section, apiIndex: selectedApiIndex.value || undefined } })
   }
 }
+const closeDrawer = () => { mobileSidebarOpen.value = false }
+useStackedModalLayer(mobileSidebarOpen, closeDrawer, {
+  canClose: () => !document.querySelector('.cf-popover')
+})
+watch(mobileSidebarOpen, async open => {
+  if (open) previous = document.activeElement
+  await nextTick()
+  if (open) sidebar.value?.querySelector('[data-close]')?.focus()
+  else previous?.focus()
+})
+watch([expanded, settingsPaletteOpen], hideMenu)
+function resize() {
+  hideMenu()
+  if (window.matchMedia('(min-width: 768px)').matches) closeDrawer()
+}
+onMounted(() => {
+  window.addEventListener('resize', resize)
+  document.addEventListener('pointerdown', outside)
+  document.addEventListener('focusin', outside)
+  document.addEventListener('keydown', move)
+})
+onBeforeUnmount(() => {
+  hideMenu()
+  closeDrawer()
+  window.removeEventListener('resize', resize)
+  document.removeEventListener('pointerdown', outside)
+  document.removeEventListener('focusin', outside)
+  document.removeEventListener('keydown', move)
+})
+const utilities = computed(() => [
+  ['preview', 'tabler:eye', t('visitorPreview'), toggleVisitorPreview],
+  ['options', 'tabler:adjustments', t('adminThemeOptions'), () => { closeDrawer(); showThemeOptions.value = true }],
+  ['language', 'tabler:language', t('langSwitch') + ' · ' + (currentLang.value === 'zh' ? 'EN' : '中'), toggleLanguage],
+  ['theme', '', themeTitle.value, cycleThemeMode],
+  ['logout', 'tabler:logout', t('adminLogout'), () => emit('logout')]
+])
 </script>
 
 <template>
-  <!-- Mobile Drawer Scrim -->
-  <Transition name="fade">
-    <div
-      v-if="mobileSidebarOpen"
-      class="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] md:hidden"
-      @click="mobileSidebarOpen = false"
-    />
-  </Transition>
-
-  <aside
-    :class="[
-      'fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-card transition-[width,transform] duration-200 ease-out',
-      sidebarExpanded ? 'w-[240px]' : 'w-[60px]',
-      mobileSidebarOpen ? 'translate-x-0 w-[240px]' : '-translate-x-full md:translate-x-0'
-    ]"
-    :aria-label="t('adminPanel')"
-  >
-    <!-- Top Brand & Collapse Toggle (56px matching header height) -->
-    <div
-      class="flex h-14 shrink-0 items-center border-b border-border/70 px-2.5"
-      :class="(sidebarExpanded || mobileSidebarOpen) ? 'justify-between' : 'justify-center'"
-    >
-      <div v-if="sidebarExpanded || mobileSidebarOpen" class="flex min-w-0 items-center gap-2 pl-1">
-        <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs dark:bg-emerald-500 dark:text-slate-950">
-          <Icon icon="tabler:server-bolt" width="16" height="16" />
-        </span>
-        <span class="truncate text-sm font-bold tracking-tight text-foreground">{{ siteTitle }}</span>
-      </div>
-
-      <button
-        type="button"
-        class="hidden size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex"
-        :title="sidebarExpanded ? t('sidebarCollapse') : t('sidebarExpand')"
-        :aria-label="sidebarExpanded ? t('sidebarCollapse') : t('sidebarExpand')"
-        @click="toggleSidebarExpanded"
-      >
-        <Icon :icon="sidebarExpanded ? 'tabler:chevron-left' : 'tabler:chevron-right'" width="17" height="17" />
+  <div v-if="mobileSidebarOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="closeDrawer" />
+  <aside ref="sidebar" :inert="settingsPaletteOpen" :aria-label="t('adminPanel')" :class="[expanded ? 'w-[240px]' : 'w-[60px]', mobileSidebarOpen ? 'flex' : 'hidden md:flex']"
+    class="admin-sidebar fixed inset-y-0 left-0 z-40 flex-col border-r border-border bg-card text-[13px] text-muted-foreground">
+    <div class="flex h-14 shrink-0 items-center justify-between border-b border-border px-2">
+      <span v-if="expanded" class="flex min-w-0 items-center gap-2 pl-1 font-bold text-foreground">
+        <Icon icon="tabler:server-bolt" class="shrink-0 text-emerald-700 dark:text-emerald-400" width="20" />
+        <span class="truncate">{{ siteTitle }}</span>
+      </span>
+      <button v-if="mobileSidebarOpen" type="button" data-close :aria-label="t('close')" class="grid size-11 shrink-0 place-items-center" @click="closeDrawer">
+        <Icon icon="tabler:x" width="18" />
       </button>
-
-      <button
-        type="button"
-        class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground md:hidden"
-        @click="mobileSidebarOpen = false"
-      >
-        <Icon icon="tabler:x" width="17" height="17" />
+      <button v-else type="button" class="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-muted"
+        :aria-label="t(expanded ? 'sidebarCollapse' : 'sidebarExpand')" @click="toggleSidebarExpanded">
+        <Icon :icon="expanded ? 'tabler:chevron-left' : 'tabler:chevron-right'" width="18" />
       </button>
     </div>
-
-    <!-- Primary Navigation Tree -->
-    <nav class="flex-1 space-y-1 overflow-y-auto px-2 py-3">
-      <!-- 1. Servers -->
-      <button
-        type="button"
-        class="group flex w-full items-center rounded-xl transition-colors"
-        :class="[
-          (sidebarExpanded || mobileSidebarOpen) ? 'h-10 justify-between px-2.5' : 'mx-auto size-10 justify-center',
-          isServersActive
-            ? 'bg-accent text-accent-foreground font-semibold'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-        ]"
-        :title="!(sidebarExpanded || mobileSidebarOpen) ? t('navServers') : ''"
-        @click="goServers"
-      >
-        <span class="flex min-w-0 items-center gap-2.5">
-          <Icon icon="tabler:server-2" width="19" height="19" class="shrink-0" :class="isServersActive ? 'text-emerald-600 dark:text-emerald-400' : ''" />
-          <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px]">{{ t('navServers') }}</span>
-        </span>
-        <span
-          v-if="(sidebarExpanded || mobileSidebarOpen) && adminFleetCounts.total > 0"
-          class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
-        >
-          {{ adminFleetCounts.online }}/{{ adminFleetCounts.total }}
-        </span>
-      </button>
-
-      <!-- 2. System Settings (Expandable Accordion) -->
-      <div>
-        <button
-          type="button"
-          class="group flex w-full items-center rounded-xl transition-colors"
-          :class="[
-            (sidebarExpanded || mobileSidebarOpen) ? 'h-10 justify-between px-2.5' : 'mx-auto size-10 justify-center',
-            isTabActive('settings')
-              ? 'bg-accent/70 text-accent-foreground font-semibold'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-          ]"
-          :title="!(sidebarExpanded || mobileSidebarOpen) ? t('navSettings') : ''"
-          @click="handleSettingsParentClick"
-        >
-          <span class="flex min-w-0 items-center gap-2.5">
-            <Icon icon="tabler:settings" width="19" height="19" class="shrink-0" :class="isTabActive('settings') ? 'text-emerald-600 dark:text-emerald-400' : ''" />
-            <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px]">{{ t('navSettings') }}</span>
-          </span>
-          <Icon
-            v-if="sidebarExpanded || mobileSidebarOpen"
-            :icon="settingsGroupExpanded ? 'tabler:chevron-down' : 'tabler:chevron-right'"
-            width="15"
-            height="15"
-            class="shrink-0 opacity-70"
-          />
-        </button>
-
-        <!-- 5 Indented Settings Sub-Items -->
-        <div
-          v-if="(sidebarExpanded || mobileSidebarOpen) && settingsGroupExpanded"
-          class="ml-4 mt-1 space-y-0.5 border-l border-border/80 pl-2.5"
-        >
-          <button
-            v-for="sub in settingsSubItems"
-            :key="sub.key"
-            type="button"
-            class="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[12.5px] transition-colors"
-            :class="isTabActive('settings') && activeSettingsSection === sub.key
-              ? 'bg-accent font-semibold text-accent-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
-            @click="goAdminTab('settings', sub.key)"
-          >
-            <span class="truncate">{{ sub.label }}</span>
-          </button>
+    <div class="flex flex-1 flex-col overflow-y-auto overscroll-contain" @scroll="hideMenu">
+      <nav class="flex-1 space-y-1 px-2 py-3">
+        <div v-for="(label, tab) in adminTabs" :key="tab"
+          @mouseenter="tab === 'settings' && openMenu()" @mouseleave="tab === 'settings' && scheduleHide()">
+          <FieldHelpTip block :text="t(label)" :disabled="expanded || tab === 'settings'">
+            <button type="button" class="side-item" :class="{ active: active === tab }" :aria-label="t(label)" :data-tab="tab"
+              :aria-current="active === tab && tab !== 'settings' ? 'page' : undefined"
+              :aria-expanded="tab === 'settings' ? (expanded ? settingsGroupExpanded : flyout) : undefined"
+              @click="go(tab)" @keydown.right.prevent="tab === 'settings' && openMenu(true)">
+              <Icon :icon="icons[tab]" width="19" class="shrink-0" />
+              <template v-if="expanded">
+                <span class="flex-1 text-left">{{ t(label) }}</span>
+                <span v-if="tab === 'servers'" class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-800 tabular-nums dark:text-emerald-300">{{ adminFleetCounts.online }}/{{ adminFleetCounts.total }}</span>
+                <Icon v-if="tab === 'settings'" :icon="settingsGroupExpanded ? 'tabler:chevron-down' : 'tabler:chevron-right'" width="15" />
+              </template>
+            </button>
+          </FieldHelpTip>
+          <Teleport v-if="tab === 'settings' && (expanded ? settingsGroupExpanded : flyout)" to="body" :disabled="expanded">
+            <div :ref="el => menu = el"
+              :class="expanded ? 'ml-4 mt-1 border-l border-border pl-2' : 'admin-sidebar fixed left-[60px] z-40 max-h-[calc(100dvh-16px)] w-60 overflow-auto rounded-xl border border-border bg-popover p-2 text-muted-foreground shadow-lg'"
+              :style="expanded ? null : { top: top + 'px' }" @mouseenter="keepMenu" @mouseleave="scheduleHide">
+              <button v-for="(text, section) in settingsSections" :key="section" type="button" class="side-item sub"
+                :aria-current="active === 'settings' && activeSettingsSection === section ? 'page' : undefined"
+                @click="go('settings', section)">{{ t(text) }}</button>
+            </div>
+          </Teleport>
         </div>
+      </nav>
+      <div class="space-y-1 border-t border-border p-2 pb-[max(8px,env(safe-area-inset-bottom))]">
+        <label v-if="hasMultipleApiBases() && expanded" class="block px-1 text-xs">{{ t('adminSiteSelector') }}
+          <select v-model.number="selectedApiIndex" class="cf-select mt-1 h-9 w-full rounded-lg border border-input bg-background px-2">
+            <option v-for="(base, idx) in getApiBases()" :key="idx" :value="idx">[{{ idx }}] {{ base }}</option>
+          </select>
+        </label>
+        <FieldHelpTip block :disabled="expanded" :text="t('adminPerf')">
+          <PerformancePopover sidebar :expanded="expanded" />
+        </FieldHelpTip>
+        <FieldHelpTip v-for="[id, icon, label, run] in utilities" :key="id" block :disabled="expanded" :text="label">
+          <button type="button" :aria-label="label" class="side-item" :class="{ logout: id === 'logout' }" @click="run">
+            <Icon v-if="icon" :icon="icon" width="18" class="shrink-0" />
+            <ControlIcon v-else :name="themeMode" :size="18" />
+            <span v-if="expanded" class="flex-1 text-left">{{ label }}</span>
+          </button>
+        </FieldHelpTip>
       </div>
-
-      <!-- 3. API / MCP Service -->
-      <button
-        type="button"
-        class="group flex w-full items-center rounded-xl transition-colors"
-        :class="[
-          (sidebarExpanded || mobileSidebarOpen) ? 'h-10 gap-2.5 px-2.5' : 'mx-auto size-10 justify-center',
-          isTabActive('apiMcp')
-            ? 'bg-accent text-accent-foreground font-semibold'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-        ]"
-        :title="!(sidebarExpanded || mobileSidebarOpen) ? t('navApiMcp') : ''"
-        @click="goAdminTab('apiMcp')"
-      >
-        <Icon icon="tabler:plug-connected" width="19" height="19" class="shrink-0" :class="isTabActive('apiMcp') ? 'text-emerald-600 dark:text-emerald-400' : ''" />
-        <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px]">{{ t('navApiMcp') }}</span>
-      </button>
-
-      <!-- 4. Database Management -->
-      <button
-        type="button"
-        class="group flex w-full items-center rounded-xl transition-colors"
-        :class="[
-          (sidebarExpanded || mobileSidebarOpen) ? 'h-10 gap-2.5 px-2.5' : 'mx-auto size-10 justify-center',
-          isTabActive('database')
-            ? 'bg-accent text-accent-foreground font-semibold'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-        ]"
-        :title="!(sidebarExpanded || mobileSidebarOpen) ? t('navDatabase') : ''"
-        @click="goAdminTab('database')"
-      >
-        <Icon icon="tabler:database" width="19" height="19" class="shrink-0" :class="isTabActive('database') ? 'text-emerald-600 dark:text-emerald-400' : ''" />
-        <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px]">{{ t('navDatabase') }}</span>
-      </button>
-
-      <!-- 5. Theme Store -->
-      <button
-        type="button"
-        class="group flex w-full items-center rounded-xl transition-colors"
-        :class="[
-          (sidebarExpanded || mobileSidebarOpen) ? 'h-10 gap-2.5 px-2.5' : 'mx-auto size-10 justify-center',
-          isTabActive('themeStore')
-            ? 'bg-accent text-accent-foreground font-semibold'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-        ]"
-        :title="!(sidebarExpanded || mobileSidebarOpen) ? t('navThemeStore') : ''"
-        @click="goAdminTab('themeStore')"
-      >
-        <Icon icon="tabler:palette" width="19" height="19" class="shrink-0" :class="isTabActive('themeStore') ? 'text-emerald-600 dark:text-emerald-400' : ''" />
-        <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px]">{{ t('navThemeStore') }}</span>
-      </button>
-    </nav>
-
-    <!-- Bottom Multi-Site Selector & Logout -->
-    <div class="shrink-0 space-y-2 border-t border-border/70 p-2">
-      <div v-if="multiSite && (sidebarExpanded || mobileSidebarOpen)" class="px-1">
-        <label class="mb-1 block text-[11px] font-medium text-muted-foreground">{{ t('adminSiteSelector') }}</label>
-        <select
-          v-model.number="selectedApiIndex"
-          class="cf-select h-8 w-full rounded-lg border border-input bg-background pl-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
-        >
-          <option v-for="(base, idx) in apiBases" :key="idx" :value="idx" class="bg-popover text-popover-foreground">
-            [{{ idx }}] {{ base }}
-          </option>
-        </select>
-      </div>
-
-      <button
-        type="button"
-        class="flex w-full items-center rounded-xl text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
-        :class="(sidebarExpanded || mobileSidebarOpen) ? 'h-9 gap-2.5 px-2.5' : 'mx-auto size-10 justify-center'"
-        :title="!(sidebarExpanded || mobileSidebarOpen) ? t('adminLogout') : ''"
-        @click="emit('logout')"
-      >
-        <Icon icon="tabler:logout" width="18" height="18" class="shrink-0" />
-        <span v-if="sidebarExpanded || mobileSidebarOpen" class="truncate text-[13px] font-medium">{{ t('adminLogout') }}</span>
-      </button>
     </div>
   </aside>
+  <ThemeOptionsModal v-model:open="showThemeOptions" :api-index="selectedApiIndex" />
 </template>
+
+<style>
+@reference "../../styles/main.css";
+.admin-sidebar .side-item {
+  @apply flex min-h-10 w-full items-center justify-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted hover:text-foreground;
+}
+.admin-sidebar .side-item.sub { @apply min-h-9 justify-start text-left text-[12.5px]; }
+.admin-sidebar .side-item.active, .admin-sidebar .side-item[aria-current="page"] { @apply bg-accent font-semibold text-accent-foreground; }
+.admin-sidebar .logout:hover { @apply bg-rose-500/10 text-rose-700 dark:text-rose-300; }
+@media (width < 768px), (pointer: coarse) {
+  .admin-sidebar button.side-item, .admin-sidebar button.side-item.sub { min-height: 44px; }
+}
+</style>

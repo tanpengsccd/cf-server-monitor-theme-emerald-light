@@ -5,6 +5,7 @@ import { t } from '../utils/i18n.js'
 import ModalDialog from './ui/ModalDialog.vue'
 
 const props = defineProps({
+  apiIndex: { type: Number, default: 0 },
   open: { type: Boolean, default: false }
 })
 
@@ -27,7 +28,7 @@ const handleSave = async () => {
   feedback.value = ''
   feedbackError.value = false
   try {
-    await persistThemeOptions({ ...form }, 0)
+    await persistThemeOptions({ ...form }, props.apiIndex)
     feedback.value = t('themeOptionsSaved')
   } catch (err) {
     feedbackError.value = true
