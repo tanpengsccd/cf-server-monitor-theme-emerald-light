@@ -26,7 +26,7 @@ const { activeSettingsSection, adminGlobalDdnsEnabled, highlightedSettingId } = 
 
 const baseline = shallowRef(null)
 const security = reactive(securityForm({}))
-const panel = new URL(getApiBaseByIndex(props.apiIndex)).hostname
+const panel = new URL(getApiBaseByIndex(props.apiIndex) || (typeof window !== 'undefined' ? window.location.origin : 'https://localhost')).hostname
 let disposed = false
 onBeforeUnmount(() => { disposed = true })
 const loading = ref(true)
@@ -543,8 +543,11 @@ const sendTestNotification = async () => {
 }
 
 const serializeSettings = () => {
+  const normalizedSecurity = Object.fromEntries(
+    Object.entries(security).map(([k, v]) => [k, typeof v === 'number' ? String(v) : v])
+  )
   const settingsPayload = {
-    ...security,
+    ...normalizedSecurity,
     site_title: form.site_title,
     display_mode: form.display_mode,
     preferred_theme: form.preferred_theme,
@@ -632,7 +635,10 @@ const saveAllSettings = async () => {
       settings.appearance_options = { theme_options: JSON.parse(settings.theme_options.trim() || '{}') }
       delete settings.theme_options
     }
-    if (!Object.keys(settings).length) return
+    if (!Object.keys(settings).length) {
+      baseline.value = serializeSettings()
+      return
+    }
     const res = await saveChangedSettings(settings, props.apiIndex)
     if (disposed) return
     if (res.error || !res.data || res.data.success === false || res.data.error) {

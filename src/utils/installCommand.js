@@ -97,10 +97,9 @@ function resolveInstallUrls(host, targetOs, proxy, settings) {
   const scriptUrl = base
     ? `${base}/install-agent.${extension}`
     : buildGhRawUrl(proxy, `/huilang-me/cfsm-agent/main/install.${extension}`)
-  const privateEndpoint = Boolean(settings.agent_report_host || settings.agent_report_path)
-  const updateUrl = privateEndpoint
-    ? `https://${settings.agent_report_host || new URL(base).host}${settings.agent_report_path || '/update'}`
-    : `${base}/update`
+  const cfg = settings && typeof settings === 'object' ? settings : {}
+  const privateEndpoint = Boolean(cfg.agent_report_host || cfg.agent_report_path)
+  const updateUrl = (cfg.agent_report_host ? `https://${cfg.agent_report_host}` : base) + (cfg.agent_report_path || '/update')
   const quoted = targetOs === 'windows' ? quotePowerShellArg(updateUrl)
     : /^[A-Za-z0-9.:_/-]+$/.test(updateUrl) ? updateUrl : quotePosixShellArg(updateUrl)
   const reportFlag = (privateEndpoint ? '--report-url=' : '-url=') + quoted

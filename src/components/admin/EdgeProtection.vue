@@ -154,7 +154,7 @@ const copy = async expression => {
         <template v-for="phase in phases" :key="phase">
           <details v-if="result[phase]" class="guide">
             <summary>{{ phase }} · Diff · {{ zh ? '保留' : 'Preserve' }} {{ result[phase].count }}</summary>
-            <p v-for="rule in result[phase].summary" :key="rule.ref" class="hint">{{ rule.description || rule.ref }} · {{ rule.action }}</p>
+            <p v-for="(rule, idx) in result[phase].summary" :key="rule.ref || idx" class="hint">{{ rule.description || rule.ref }} · {{ rule.action }}</p>
             <div v-for="row in diffRules(result[phase].diff)" :key="row.ref" class="mt-3 space-y-1">
               <strong>{{ row.ref }}</strong>
               <div v-for="side in ['before', 'after']" :key="side" class="rounded-md bg-card p-2">

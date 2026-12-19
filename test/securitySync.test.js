@@ -231,3 +231,22 @@ test('security changes use admin POST and enabling Turnstile reuses existing key
   assert.equal(next.method, 'PATCH')
   assert.deepEqual(JSON.parse(next.body), { settings: { turnstile_enabled: 'true' } })
 })
+
+test('REST v1 error envelopes normalize to readable strings and HTTP origins stay intact for path-only reporting', async t => {
+  fixture(t)
+  fetch.mock.mockImplementationOnce(async () =>
+    Response.json({ ok: false, error: { code: 'confirmation_required', message: 'Destructive operation requires confirm=true' } }, { status: 400 })
+  )
+  const res = await saveChangedSettings({ turnstile_enabled: 'true' }, 0)
+  assert.equal(res.error, 'Destructive operation requires confirm=true')
+  assert.equal(res.code, 'confirmation_required')
+  assert.equal(res.message, 'Destructive operation requires confirm=true')
+
+  const httpCmd = buildCustomInstallCommand({
+    host: 'http://192.0.2.10:8787',
+    settings: { agent_report_path: path },
+    targetOs: 'linux',
+    serverId: 'example'
+  })
+  assert.ok(httpCmd.includes(`--report-url=http://192.0.2.10:8787${path}`))
+})

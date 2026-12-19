@@ -93,11 +93,14 @@ const handleResponse = async (res, { autoRedirect, apiIndex, baseUrl, triggerTur
   if (!res.ok) {
     const status = res.status
     const payload = await res.json().catch(() => null)
+    const errObj = payload?.error && typeof payload.error === 'object' ? payload.error : null
     const result = {
-      error: payload?.error || DEFAULT_ERROR_MESSAGES[status] || 'Request failed',
-      code: payload?.code || status,
+      error: errObj
+        ? (errObj.message || errObj.code || DEFAULT_ERROR_MESSAGES[status] || 'Request failed')
+        : (payload?.error || DEFAULT_ERROR_MESSAGES[status] || 'Request failed'),
+      code: errObj?.code || payload?.code || status,
       shield: payload?.shield,
-      message: payload?.message || null,
+      message: errObj?.message || payload?.message || null,
       status
     }
     if (status === 401) {
