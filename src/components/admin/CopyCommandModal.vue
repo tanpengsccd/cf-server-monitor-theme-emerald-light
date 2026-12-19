@@ -90,8 +90,8 @@ useStackedModalLayer(isVisible, () => emit('close'))
       class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
       @click.self="emit('close')"
     >
-      <div class="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl">
-        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+      <div class="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+        <div class="flex shrink-0 items-center justify-between border-b border-border/70 px-5 py-3.5">
           <div class="min-w-0">
             <h3 class="truncate text-sm font-bold text-foreground">{{ t('copyCmdTitle') }} · {{ server.name }}</h3>
             <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{{ server.id }}</p>
@@ -107,7 +107,7 @@ useStackedModalLayer(isVisible, () => emit('close'))
           </button>
         </div>
 
-        <div class="space-y-4 px-5 py-4 text-xs">
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
           <div class="space-y-3">
             <div class="flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -132,10 +132,10 @@ useStackedModalLayer(isVisible, () => emit('close'))
           </div>
 
           <p v-if="targetOs !== 'docker'" class="leading-relaxed text-muted-foreground">{{ t('multiPanelInstallHint') }}</p>
-          <pre class="max-h-56 overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ installCommand }}</pre>
+          <pre class="overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ installCommand }}</pre>
         </div>
 
-        <div class="flex items-center justify-between border-t border-border/70 px-5 py-3">
+        <div class="flex shrink-0 items-center justify-between border-t border-border/70 px-5 py-3">
           <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted" @click="emit('open-edit', server)">
             <Icon icon="tabler:edit" width="14" height="14" />
             <span>{{ t('editBtn') }}</span>

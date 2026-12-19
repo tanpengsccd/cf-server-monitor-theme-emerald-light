@@ -1,6 +1,7 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { computed, ref, watch } from 'vue'
+import { useStackedModalLayer } from '../../composables/useStackedModalLayer.js'
 import { copyTextToClipboard, GH_PROXY_OPTIONS } from '../../utils/adminApi.js'
 import { getApiBaseByIndex } from '../../utils/config.js'
 import { currentLang, t } from '../../utils/i18n.js'
@@ -21,6 +22,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close'])
+useStackedModalLayer(computed(() => props.open), () => emit('close'))
 
 const targetOs = ref('linux')
 const installMode = ref('current-user')
@@ -67,16 +69,29 @@ const copyCmd = async () => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]" @click.self="emit('close')">
-      <div class="max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl">
-        <div class="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+    <div
+      v-if="open"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('autoDiscoveryTitle')"
+      class="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[3px]"
+      @click.self="emit('close')"
+    >
+      <div class="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+        <div class="flex shrink-0 items-center justify-between border-b border-border/70 px-5 py-3.5">
           <h3 class="text-sm font-bold text-foreground">{{ t('autoDiscoveryTitle') }}</h3>
-          <button type="button" class="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted" @click="emit('close')">
+          <button
+            type="button"
+            :aria-label="t('close')"
+            :title="t('close')"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            @click="emit('close')"
+          >
             <Icon icon="tabler:x" width="16" height="16" />
           </button>
         </div>
 
-        <div class="space-y-4 px-5 py-4 text-xs">
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
           <div v-if="!enabled" class="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-amber-700 dark:text-amber-300">
             {{ t('autoDiscoveryDisabledWarn') }}
           </div>
@@ -110,10 +125,10 @@ const copyCmd = async () => {
           </label>
 
           <p class="leading-relaxed text-muted-foreground">{{ t('multiPanelInstallHint') }}</p>
-          <pre class="max-h-56 overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ command }}</pre>
+          <pre class="overflow-x-auto rounded-xl border border-border bg-muted/60 p-3.5 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-all">{{ command }}</pre>
         </div>
 
-        <div class="flex justify-end gap-2 border-t border-border/70 px-5 py-3">
+        <div class="flex shrink-0 justify-end gap-2 border-t border-border/70 px-5 py-3">
           <button type="button" class="h-8 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted" @click="emit('close')">{{ t('cancelBtn') }}</button>
           <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950" @click="copyCmd">
             <Icon :icon="copied ? 'tabler:check' : 'tabler:copy'" width="14" height="14" />
