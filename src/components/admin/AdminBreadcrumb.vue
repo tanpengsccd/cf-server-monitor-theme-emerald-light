@@ -11,16 +11,16 @@ const { activeAdminTab, activeSettingsSection, activeDetailBreadcrumbName, navig
 <template>
   <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-2 text-sm font-semibold">
     <template v-if="route.name === 'server-detail'">
-      <router-link to="/" class="hidden text-muted-foreground hover:text-foreground sm:block">{{ t('navServers') }}</router-link>
+      <router-link to="/" class="hidden items-center text-muted-foreground hover:text-foreground sm:inline-flex">{{ t('navServers') }}</router-link>
       <span class="hidden text-muted-foreground sm:block">/</span>
-      <router-link :to="route.fullPath" class="truncate" aria-current="page">{{ activeDetailBreadcrumbName || t('rowDetail') }}</router-link>
+      <router-link :to="route.fullPath" class="inline-flex min-w-0 items-center" aria-current="page"><span class="truncate">{{ activeDetailBreadcrumbName || t('rowDetail') }}</span></router-link>
     </template>
     <template v-else-if="route.path === '/admin' && activeAdminTab === 'settings'">
-      <button type="button" class="hidden shrink-0 text-muted-foreground hover:text-foreground sm:block"
+      <button type="button" class="hidden shrink-0 items-center text-muted-foreground hover:text-foreground sm:inline-flex"
         @click="navigateAdmin('settings', 'display')">{{ t('navSettings') }}</button>
       <span class="hidden text-muted-foreground sm:block">/</span>
-      <router-link :to="route.fullPath" class="truncate" aria-current="page">{{ t(settingsSections[activeSettingsSection]) }}</router-link>
+      <router-link :to="route.fullPath" class="inline-flex min-w-0 items-center" aria-current="page"><span class="truncate">{{ t(settingsSections[activeSettingsSection]) }}</span></router-link>
     </template>
-    <router-link v-else :to="route.fullPath" class="truncate" aria-current="page">{{ t(route.path === '/admin' ? adminTabs[activeAdminTab] : 'navServers') }}</router-link>
+    <router-link v-else :to="route.fullPath" class="inline-flex min-w-0 items-center" aria-current="page"><span class="truncate">{{ t(route.path === '/admin' ? adminTabs[activeAdminTab] : 'navServers') }}</span></router-link>
   </nav>
 </template>

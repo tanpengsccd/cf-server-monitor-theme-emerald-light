@@ -22,7 +22,7 @@ function add() {
     <LockedControlGuard :locked="!ready" :reason="t('notifLockNeedChannel')" :action-label="t('goChannels')" :action="() => jumpToSetting('notif_channels')">
       <div v-for="(rule, i) in rules" :key="rule.id" class="mb-4 space-y-3 border-b border-border pb-4">
         <div class="flex items-center justify-between gap-2">
-          <input v-model.trim="rule.name" class="setting-input" :aria-label="t('ruleName')" :placeholder="t('ruleName')" maxlength="64">
+          <input v-model.trim="rule.name" class="setting-input !mt-0" :aria-label="t('ruleName')" :placeholder="t('ruleName')" maxlength="64">
           <button type="button" class="action shrink-0" @click="rules.splice(i,1)">{{ t('deleteBtn') }}</button>
         </div>
         <div class="grid gap-3 sm:grid-cols-3">

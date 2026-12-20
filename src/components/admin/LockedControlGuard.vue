@@ -19,7 +19,8 @@ defineProps({
         <slot />
       </fieldset>
       <FieldHelpTip v-if="locked" block class="absolute inset-0" :text="reason">
-        <button type="button" data-lock-trigger class="flex size-full cursor-not-allowed items-start justify-end rounded-lg"
+        <button type="button" data-lock-trigger class="flex size-full cursor-not-allowed justify-end rounded-lg"
+          :class="block ? 'items-start' : 'items-center'"
           :aria-label="reason" @click.stop.prevent="showAdminToast(reason, 'error')">
           <span class="rounded-md bg-amber-500/10 p-1 text-amber-800 dark:text-amber-300">
             <Icon icon="tabler:lock" width="15" />

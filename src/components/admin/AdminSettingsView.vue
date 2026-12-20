@@ -666,8 +666,8 @@ onMounted(loadSettings)
 
 <template>
   <div class="settings-page flex min-h-[calc(100vh-56px)] supports-[height:100dvh]:min-h-[calc(100dvh-56px)] flex-col">
-    <div :inert="saving" class="mx-auto w-full max-w-[880px] flex-1 space-y-4 px-3 py-5 pb-12 sm:px-6">
-      <div v-if="loading" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
+    <div :inert="saving || loading" class="mx-auto w-full max-w-[880px] flex-1 space-y-4 px-3 py-5 pb-12 sm:px-6">
+      <div v-if="loading && !baseline" class="flex items-center justify-center gap-2 py-20 text-xs text-muted-foreground">
         <Icon icon="tabler:loader-2" width="18" height="18" class="animate-spin text-emerald-500" />
         <span>{{ t('loading') }}</span>
       </div>
@@ -1098,8 +1098,8 @@ onMounted(loadSettings)
             </div>
             <div>
               <label for="edge-token">{{ t('wafToken') }}</label><FieldHelpTip :text="t('helpWafToken')" />
-              <div class="flex items-center gap-2">
-                <input id="edge-token" data-setting-id="cf_waf_token" class="setting-input" :value="security.cf_waf_token === tokenMask ? '' : security.cf_waf_token"
+              <div class="mt-1 flex items-center gap-2">
+                <input id="edge-token" data-setting-id="cf_waf_token" class="setting-input !mt-0" :value="security.cf_waf_token === tokenMask ? '' : security.cf_waf_token"
                   type="password" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" maxlength="256"
                   :placeholder="security.cf_waf_token === tokenMask ? t('replaceToken') : t('wafToken')"
                   @input="security.cf_waf_token = $event.target.value.trim() || (baseline.cf_waf_token ? tokenMask : '')">
@@ -1395,7 +1395,7 @@ onMounted(loadSettings)
           <button
             type="button"
             :disabled="loading || saving || !dirty"
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
             @click="saveAllSettings"
           >
             <Icon v-if="saving" icon="tabler:loader-2" width="15" height="15" class="animate-spin" />
@@ -1430,7 +1430,7 @@ onMounted(loadSettings)
   outline-offset: 2px;
 }
 .settings-page > div { overflow-wrap: anywhere; }
-body:has(.settings-save) .admin-toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+body:has(.settings-save) .admin-toast { bottom: calc(7.5rem + env(safe-area-inset-bottom)); }
 @media (width < 768px), (pointer: coarse) {
   .settings-page :is(button,a,select,label:has(input),input:not([type="checkbox"],[type="file"])) { min-height: 44px; }
   .settings-page :is(button,a) { min-width: 44px; }

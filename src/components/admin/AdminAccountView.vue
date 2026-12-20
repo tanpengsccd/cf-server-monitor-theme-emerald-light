@@ -116,8 +116,8 @@ onMounted(loadPasskeys)
     :badge="!loaded ? '—' : passkeys.length ? t('keyCount', { n: passkeys.length }) : t('noKeys')" :tone="passkeys.length ? 'on' : 'neutral'">
     <span>{{ t('secPasskeyAddBtn') }}<FieldHelpTip :text="t('helpPasskey')" /></span>
     <LockedControlGuard :locked="!passkeySupported" :reason="t('passkeyUnsupported')">
-      <div class="flex flex-wrap gap-2">
-        <input v-model.trim="passkeyName" :aria-label="t('secPasskeyNamePlaceholder')" :placeholder="t('secPasskeyNamePlaceholder')" class="setting-input flex-1 basis-52">
+      <div class="mt-1 flex flex-wrap items-center gap-2">
+        <input v-model.trim="passkeyName" :aria-label="t('secPasskeyNamePlaceholder')" :placeholder="t('secPasskeyNamePlaceholder')" class="setting-input !mt-0 flex-1 basis-52">
         <button type="button" :disabled="passkeyBusy" class="action" @click="registerPasskey">{{ t('secPasskeyAddBtn') }}</button>
       </div>
     </LockedControlGuard>

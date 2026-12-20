@@ -196,3 +196,13 @@ test('面板域名多分隔符去重并序列化，局部保存不回传掩码�
   assert.throws(() => changedSettings(base, { surge_shield_req_10s: '10' }, 'example.com'), { field: 'surge_shield_req_10s' })
   assert.match(component('DdnsDomainTagInput'), /e.isComposing/)
 })
+
+test('保存刷新不卸载已展开折叠区，宽屏吸底保存栏满宽且移动面包屑垂直居中', () => {
+  const settingsView = component('AdminSettingsView')
+  assert.match(settingsView, /v-if="loading && !baseline"/)
+  assert.match(settingsView, /:inert="saving \|\| loading"/)
+  assert.match(settingsView, /hover:bg-emerald-800/)
+  assert.match(read('views/AdminConsole.vue'), /'max-w-\[1200px\] px-4 py-5': !\['settings', 'account'\]\.includes\(activeAdminTab\)/)
+  const breadcrumb = component('AdminBreadcrumb')
+  assert.match(breadcrumb, /class="inline-flex min-w-0 items-center" aria-current="page"/)
+})
