@@ -1,0 +1,1 @@
+const t={servers:"navServers",settings:"navSettings",account:"navAccount",apiMcp:"navApiMcp",database:"navDatabase",themeStore:"navThemeStore"},a={display:"navSettingsDisplay",notifications:"navSettingsNotifications",cloudflare:"navSettingsCloudflare",security:"navSettingsSecurity",ping:"navSettingsPing"};export{t as a,a as s};
