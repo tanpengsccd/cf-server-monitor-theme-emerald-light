@@ -1,3 +1,14 @@
+> [!IMPORTANT]
+> **仓库已归档 / Repository Archived**
+>
+> **中文**：Emerald Light 主题已正式合并至主仓库 [tanpengsccd/CFSMX](https://github.com/tanpengsccd/CFSMX) 并成为默认内置前端，本独立仓库现已归档为只读，不再独立更新。
+> - 已升级至最新版 CFSMX 的实例会自动识别旧 `theme_url` 并无缝回落至内置前端（零 GitHub 外网回源），管理员可随时在后台「主题商店」点击「一键清理旧地址」。
+> - 历史 `dist` 分支保持只读保留，不影响尚未升级的旧版实例继续加载。
+>
+> **English**: The Emerald Light theme has been merged into [tanpengsccd/CFSMX](https://github.com/tanpengsccd/CFSMX) as the default built-in frontend. This standalone repository is now archived (read-only) and will no longer receive standalone updates.
+> - Instances upgraded to the latest CFSMX automatically detect legacy `theme_url` settings and fall back seamlessly to the built-in frontend (zero external GitHub fetches); administrators can clear the legacy URL anytime in **Admin → Theme Store** with one click.
+> - The historical `dist` branch remains preserved read-only so un-upgraded legacy instances continue working without interruption.
+
 # CF Server Monitor — Emerald Light Theme
 
 轻量级、高密度的 [CF-Server-Monitor](https://github.com/huilang-me/CF-Server-Monitor) 第三方前端主题，基于 Vue 3 + Vite + Tailwind CSS v4 构建，严格遵循官方 `theme-ai-prompt.md` 与 `theme-develop.md` 开发规范。
